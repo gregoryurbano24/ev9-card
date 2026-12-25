@@ -2,7 +2,17 @@
 
 One Home Assistant card for a Kia EV: range, battery, charging, climate, locks and open doors. It needs no other card plugins.
 
-**Version 0.2.0** puts a photo of your car in a studio scene. The lighting reacts to charging, climate, locks and time of day.
+**Version 0.3.0** adds one-tap actions and a scene that follows the real weather, time of day and what your car is doing.
+
+## One-tap actions
+
+| Button | What it does |
+|---|---|
+| Get ready | Starts climate for 10, 20 or 30 minutes. Adds warm or cooled front seats, a warm steering wheel and defrost to suit the weather |
+| Defrost | Front defrost plus rear window and mirrors |
+| Lock up | Turns climate off if it is running, then locks |
+| Find car | Shows the car's last location on a map |
+| Daily 80% / Trip 100% | Sets the home charge limit |
 
 ## Before you start
 
@@ -26,6 +36,8 @@ The card finds your car by itself.
 | `name` | Name shown on the card |
 | `image` | Photo of your car. A PNG with a see-through background looks best |
 | `light_effects` | Lights up the headlights and windows. Made for a 1024 x 454 front view facing left |
+| `weather` | Weather entity for the scene. Found automatically |
+| `seat_comfort` | Set to `false` to leave the seats out of Get ready |
 | `read_only` | Hides every control. Useful on a wall tablet kids can reach |
 
 ## Update
@@ -39,6 +51,7 @@ Home Assistant shows an update when a new release is published here. Read the no
 
 ## How it behaves
 
+- Commands are sent one at a time.
 - Unlock needs a second tap within 5 seconds.
 - Refresh wakes the car, so it can be used once every 5 minutes.
 - Limit changes wait 1.5 seconds, so several taps send one command.

@@ -1,6 +1,6 @@
 /* EV9 Card for Home Assistant. No other plugins needed.
  * Reads the vehicle from the "Kia Uvo / Hyundai Bluelink" (kia_uvo) integration. */
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const PLATFORM = "kia_uvo";
 const CONFIRM_MS = 5000;        // unlock must be tapped twice within this time
 const LIMIT_SEND_DELAY = 1500;  // several taps on a limit become one command
@@ -23,6 +23,8 @@ const PARTS = {
   limitAc: ["number", "ev_charge_limits_ac"],
   limitDc: ["number", "ev_charge_limits_dc"],
   refresh: ["button", "force_refresh"],
+  tracker: ["device_tracker", "location"],
+  engine: ["binary_sensor", "engine_is_running"],
   odometer: ["sensor", "odometer"],
   service: ["sensor", "next_service_distance"],
 };
@@ -57,6 +59,40 @@ function duration(s) {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} hr ${m % 60} min`;
 }
 
+const clock = (d) => new Date(d).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// Small per-device memory (countdown, dismissed tips). Works without it if storage is blocked.
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem("ev9-card:" + k)); } catch { return null; } },
+  set(k, v) { try { v === null ? localStorage.removeItem("ev9-card:" + k) : localStorage.setItem("ev9-card:" + k, JSON.stringify(v)); } catch { /* fine */ } },
+};
+const WET = { rainy: "rain", pouring: "rain heavy", "lightning-rainy": "rain heavy storm", lightning: "storm", hail: "rain", snowy: "snow", "snowy-rainy": "snow" };
+const DULL = ["cloudy", "fog", "rainy", "pouring", "lightning-rainy", "snowy", "snowy-rainy", "hail", "lightning"];
+const SKYWORD = { "clear-night": "clear", partlycloudy: "partly cloudy", "lightning-rainy": "storms", lightning: "storms", pouring: "heavy rain", rainy: "rain", snowy: "snow", "snowy-rainy": "sleet", "windy-variant": "windy", exceptional: "" };
+
+function skyFor(elevation, isDown) {
+  if (elevation === undefined || elevation === null) return isDown ? "night" : "day";
+  return elevation < -6 ? "night" : elevation < 8 ? "golden" : "day";
+}
+function miles(a, b, c, d) {
+  const r = Math.PI / 180;
+  const h = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
+  return 7918 * Math.asin(Math.sqrt(h));
+}
+// What "Get ready" does for the weather outside (always in Fahrenheit here).
+function comfortFor(outside, seats) {
+  const c = { label: [], data: {} };
+  if (outside === null) return c;
+  if (outside <= 50) {
+    if (seats) { c.data.flseat = "7"; c.data.frseat = "7"; c.label.push("warm front seats"); }
+    c.data.steering_wheel = "2"; c.label.push("warm steering wheel");
+    if (outside <= 36) { c.data.defrost = true; c.data.heating = "4"; c.label.push("defrost"); }
+  } else if (outside >= 80 && seats) {
+    c.data.flseat = "4"; c.data.frseat = "4"; c.label.push("cooled front seats");
+  }
+  return c;
+}
+
 const CSS = `
 :host{display:block;container-type:inline-size}
 *{box-sizing:border-box;min-width:0}
@@ -67,7 +103,6 @@ ha-card{display:block;overflow:hidden;border:0;border-radius:var(--ha-card-borde
 .stage.charging{--glow:#5fe3c8}.stage.low{--glow:#ff8a66}
 .wall,.floor,.aura,.streak{position:absolute;pointer-events:none}
 .wall{inset:0 0 27% 0;z-index:-3;background:radial-gradient(70% 95% at 50% 82%,#c9ced3 0,#8b9198 28%,#41454a 62%,#1b1d20 100%)}
-.night .wall{background:radial-gradient(70% 95% at 50% 84%,#8f979f 0,#545a61 30%,#292c30 64%,#141517 100%)}
 .floor{inset:73% 0 0 0;z-index:-3;background:linear-gradient(#5d6268,#26282b 45%,#141517)}
 .night .floor{background:linear-gradient(#3d4146,#1d1f21 45%,#141517)}
 .aura{inset:0;z-index:-2;opacity:0;transition:opacity 1.2s;background:radial-gradient(62% 60% at 50% 66%,var(--glow),transparent 72%)}
@@ -103,7 +138,58 @@ ha-card{display:block;overflow:hidden;border:0;border-radius:var(--ha-card-borde
 @keyframes shine{from{transform:translateX(-100%)}to{transform:translateX(280%)}}
 .mark{position:absolute;top:-5px;bottom:-5px;width:3px;margin-left:-1px;border-radius:2px;background:#fff}
 .stat{font-size:16px;font-weight:500}
+/* sky and weather */
+.day .wall{background:radial-gradient(75% 90% at 50% 88%,#dfe7ee 0,#9fb0bf 34%,#566370 72%,#2c343c 100%)}
+.golden .wall{background:radial-gradient(80% 80% at 50% 96%,#ffd3a1 0,#d98d63 26%,#6b5560 60%,#23242c 100%)}
+.golden .floor{background:linear-gradient(#6d5a52,#2a2726 45%,#141517)}
+.dull .wall{background:radial-gradient(75% 90% at 50% 88%,#b6bcc1 0,#81888e 34%,#474c51 72%,#25282b 100%)}
+.night .wall{background:radial-gradient(75% 85% at 50% 92%,#7d8896 0,#404a58 32%,#1c222c 68%,#0f1217 100%)}
+.stars{position:absolute;inset:0 0 40% 0;z-index:-3;opacity:0;transition:opacity 1.5s;background-image:radial-gradient(1.4px 1.4px at 12% 22%,#fff,transparent),radial-gradient(1px 1px at 27% 48%,#fff,transparent),radial-gradient(1.6px 1.6px at 41% 14%,#fff,transparent),radial-gradient(1px 1px at 58% 36%,#fff,transparent),radial-gradient(1.5px 1.5px at 71% 18%,#fff,transparent),radial-gradient(1px 1px at 83% 44%,#fff,transparent),radial-gradient(1.4px 1.4px at 93% 26%,#fff,transparent)}
+.night:not(.dull) .stars{opacity:.85}
+.ridge{position:absolute;left:0;bottom:27%;width:200%;height:17%;z-index:-3;opacity:.5;fill:#14181d}
+.ridge.near{height:9%;opacity:.8;fill:#0f1215}
+.moving .ridge{animation:drift 40s linear infinite}.moving .ridge.near{animation-duration:14s}
+@keyframes drift{to{transform:translateX(50%)}}
+.road{position:absolute;left:0;bottom:19%;width:200%;height:4px;z-index:-1;opacity:0;background:repeating-linear-gradient(90deg,#ffffffb0 0 60px,transparent 60px 150px)}
+.moving .road{opacity:.8;animation:road .9s linear infinite}
+@keyframes road{from{transform:translateX(-300px)}to{transform:translateX(0)}}
+.moving .car img{animation:ride 1.1s ease-in-out infinite}
+@keyframes ride{50%{transform:translateY(-2px)}}
+.sky{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1}
+.sky i{position:absolute;top:-12%}
+.rain i{width:1.5px;height:58px;background:linear-gradient(transparent,#dbe7f2a0);animation:fall .75s linear infinite}
+.heavy i{animation-duration:.5s;width:2px}
+.snow i{width:6px;height:6px;border-radius:50%;background:#fff;opacity:.8;animation:fall 7s linear infinite}
+@keyframes fall{to{transform:translate(-24px,900px)}}
+.storm::after{content:"";position:absolute;inset:0;background:#e8f0ff;opacity:0;animation:bolt 9s infinite}
+@keyframes bolt{0%,91%,94%,100%{opacity:0}92%{opacity:.5}95%{opacity:.3}}
+.fog .stage::after,.stage.fog::after{content:"";position:absolute;inset:45% 0 12%;background:linear-gradient(transparent,#cfd5da70,transparent);pointer-events:none}
+/* reactions */
+.turn{opacity:0}.blink .turn{animation:turn .42s 4 steps(2,jump-none)}
+@keyframes turn{from{opacity:1}to{opacity:0}}
+.flash .lights{animation:hello 1.6s both}
+.scan{position:absolute;top:8%;bottom:14%;left:0;width:22%;opacity:0;background:linear-gradient(90deg,transparent,#ffffff38,transparent);pointer-events:none}
+.busy .scan{opacity:1;animation:scan 1.7s ease-in-out infinite}
+@keyframes scan{from{transform:translateX(-100%)}to{transform:translateX(460%)}}
+.car{cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:12px 20px 0}
+.chips span{padding:6px 12px;border-radius:99px;background:#0007;font-size:14px;font-weight:500}
+.chips .good{background:#5fe3c8;color:#0c2a25}.chips .count{background:#f3f4f5;color:#141517;font-variant-numeric:tabular-nums;font-weight:600}
 /* panel */
+.tip{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:12px 12px 12px 16px;border-radius:18px;background:#e9edf0;color:#141517;font-size:15px;font-weight:500}
+.tip span{flex:1}.tip button{background:#141517;color:#fff}.tip .x{background:none;color:#141517;padding:0;font-size:20px}
+.tip-box:empty{display:none}
+.quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.quick:empty{display:none}
+.quick button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:88px;padding:10px 4px;border-radius:20px;font-size:14px;line-height:1.2;background:#2b2e33}
+.quick ha-icon{--mdc-icon-size:28px;width:28px;height:28px}
+.quick .hot{background:#ffb066;color:#2a1600}.quick .go{background:#f3f4f5;color:#141517}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;padding:4px;border-radius:16px;background:#141517}
+.seg button{background:none;color:var(--dim);padding:0 8px}
+.seg button[aria-pressed=true]{background:#f3f4f5;color:#141517;opacity:1}
+.setrow{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px}
+.setrow .seg{flex:0 1 210px}
+.link{background:none;color:var(--dim);min-height:44px;padding:0;text-align:left;font-weight:500;font-size:14px}
 .panel{padding:4px 16px 18px;background:#141517}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .tile{display:flex;flex-direction:column;gap:12px;padding:14px;border-radius:18px;background:#212327}
@@ -138,7 +224,7 @@ button:disabled{opacity:.42;cursor:default}
 @container (max-width:430px){.nums strong{font-size:74px}.stage{min-height:400px}}
 @container (min-width:820px){
  .wrap{grid-template-columns:minmax(0,1.75fr) minmax(330px,1fr)}
- .stage{min-height:600px}.nums{padding:16px 32px 0}.top{padding:26px 32px 0}.base{padding:12px 32px 30px}
+ .stage{min-height:600px}.nums{padding:16px 32px 0}.top{padding:26px 32px 0}.chips{padding:14px 32px 0}.base{padding:12px 32px 30px}
  .nums strong{font-size:132px}.nums .pct{font-size:52px}.nums small{font-size:19px}
  .panel{padding:24px 22px;align-self:stretch;display:flex;flex-direction:column;justify-content:center}
 }
@@ -148,11 +234,15 @@ button:disabled{opacity:.42;cursor:default}
 // Light overlays drawn over the photo, in the photo's own coordinates (1024 x 454, facing left).
 const LIGHTS = `<svg viewBox="0 0 1024 454" preserveAspectRatio="none" aria-hidden="true">
 <defs><clipPath id="left"><path d="M-300 0H215V454H-300Z"/></clipPath><linearGradient id="heat" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".85"/></linearGradient><mask id="heatm"><path d="M250 90H870V195H250Z" fill="url(#heat)"/></mask>
-<radialGradient id="lamp"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".3" stop-color="#eaf3ff" stop-opacity=".5"/><stop offset="1" stop-color="#eaf3ff" stop-opacity="0"/></radialGradient></defs>
+<radialGradient id="amber"><stop offset="0" stop-color="#ffc46b"/><stop offset=".4" stop-color="#ff9a1f" stop-opacity=".55"/><stop offset="1" stop-color="#ff9a1f" stop-opacity="0"/></radialGradient><radialGradient id="lamp"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".3" stop-color="#eaf3ff" stop-opacity=".5"/><stop offset="1" stop-color="#eaf3ff" stop-opacity="0"/></radialGradient></defs>
 <g class="cabin" style="mix-blend-mode:screen" fill-opacity=".8"><path mask="url(#heatm)" d="M539 106H617V190H494ZM634 109 742 119 754 189 637 190ZM754 121 853 137 808 189H771ZM275 181 380 105 520 93 437 180Z"/></g>
 <g class="lights" style="mix-blend-mode:screen"><ellipse cx="205" cy="272" rx="420" ry="62" fill="url(#lamp)" clip-path="url(#left)" opacity=".75"/>
 <circle cx="212" cy="260" r="120" fill="url(#lamp)"/>
-<g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round"><path d="M312 207 262 220 243 290 179 303" stroke-width="22" opacity=".2"/><path d="M312 207 262 220 243 290 179 303" stroke-width="12" opacity=".35"/><path d="M312 207 262 220 243 290 179 303" stroke-width="5"/></g></g></svg>`;
+<g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round"><path d="M312 207 262 220 243 290 179 303" stroke-width="22" opacity=".2"/><path d="M312 207 262 220 243 290 179 303" stroke-width="12" opacity=".35"/><path d="M312 207 262 220 243 290 179 303" stroke-width="5"/></g></g>
+<g class="turn" style="mix-blend-mode:screen"><circle cx="267" cy="238" r="70" fill="url(#amber)"/><path d="M272 222 262 262" stroke="#ffb347" stroke-width="12" stroke-linecap="round"/><circle cx="905" cy="235" r="50" fill="url(#amber)"/></g></svg>`;
+const RIDGE = (d, cls) => `<svg class="ridge ${cls}" viewBox="0 0 2400 100" preserveAspectRatio="none" aria-hidden="true" style="left:-100%"><path d="${d}"/><path transform="translate(1200)" d="${d}"/></svg>`;
+const FAR = "M0 100V62C90 40 170 48 260 30S430 12 540 38 720 70 830 44 1040 26 1200 62V100Z";
+const NEAR = "M0 100V70L40 52 70 66 110 40 150 62 200 48 250 70 320 56 380 72 430 46 470 64 540 50 600 70 660 58 720 74 780 50 830 66 890 44 940 64 1000 54 1060 72 1130 56 1200 70V100Z";
 
 class Ev9Card extends HTMLElement {
   static getStubConfig() { return {}; }
@@ -163,6 +253,8 @@ class Ev9Card extends HTMLElement {
         { name: "name", selector: { text: {} } },
         { name: "image", selector: { image: { original: true } } },
         { name: "light_effects", selector: { boolean: {} } },
+        { name: "weather", selector: { entity: { domain: "weather" } } },
+        { name: "seat_comfort", default: true, selector: { boolean: {} } },
         { name: "read_only", selector: { boolean: {} } },
       ],
       computeLabel: (s) => ({
@@ -170,6 +262,8 @@ class Ev9Card extends HTMLElement {
         name: "Name shown on the card",
         image: "Photo of your car (a PNG with a see-through background looks best)",
         light_effects: "Light up the headlights and windows (photo must be the front view, facing left)",
+        weather: "Weather to show in the scene (found automatically)",
+        seat_comfort: "Use heated and cooled front seats with Get ready",
         read_only: "Hide the controls (view only)",
       })[s.name],
     };
@@ -181,7 +275,10 @@ class Ev9Card extends HTMLElement {
     this._busy = {};
     this._draft = {};
     this._timers = {};
+    this._queue = Promise.resolve();
+    this._leave = store.get("leave") || 10;
     this.shadowRoot.addEventListener("click", (e) => {
+      if (e.target.closest(".car")) this._play("flash", 1700); // just a wave hello, nothing goes to the car
       const b = e.target.closest("button[data-a]");
       if (b && !b.disabled) this._act(b.dataset.a);
     });
@@ -190,9 +287,14 @@ class Ev9Card extends HTMLElement {
   set hass(hass) { this._hass = hass; this._draw(); }
   getCardSize() { return 12; }
   getGridOptions() { return { columns: 12, min_columns: 6, rows: "auto" }; }
-  connectedCallback() { this._clock = setInterval(() => this._draw(true), 60000); this._draw(true); }
+  connectedCallback() {
+    this._clock = setInterval(() => this._draw(true), 60000);
+    this._tick = setInterval(() => this._countdown(), 1000);
+    this._draw(true);
+  }
   disconnectedCallback() {
     clearInterval(this._clock);
+    clearInterval(this._tick);
     Object.values(this._timers).forEach(clearTimeout);
     this._timers = {}; this._draft = {}; this._sure = false;
   }
@@ -209,6 +311,10 @@ class Ev9Card extends HTMLElement {
     const s = {};
     for (const [k, [d, t]] of Object.entries(PARTS)) s[k] = get(d, t);
     s.openings = Object.entries(OPENINGS).map(([k, label]) => [label, get("binary_sensor", k)]);
+    s.device = device;
+    const wid = this._config.weather || Object.keys(this._hass.states).find((k) => k.startsWith("weather."));
+    const w = wid && this._hass.states[wid];
+    s.weather = known(w) ? { state: w.state, temp: Number.isFinite(w.attributes.temperature) ? w.attributes.temperature : null, unit: w.attributes.temperature_unit } : null;
     s.found = car.length > 0;
     s.name = this._config.name || this._hass.devices?.[device]?.name_by_user || this._hass.devices?.[device]?.name || "EV9";
     return s;
@@ -217,15 +323,17 @@ class Ev9Card extends HTMLElement {
   _build() {
     const image = this._config.image;
     this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card><div class="wrap">
-      <section class="stage enter"><div class="wall"></div><div class="floor"></div><div class="aura"></div>
+      <section class="stage enter"><div class="wall"></div><div class="stars"></div>${RIDGE(FAR, "far")}${RIDGE(NEAR, "near")}<div class="floor"></div><div class="aura"></div><div class="road"></div>
         <div class="top"></div>
         <div class="nums"><div><strong>–</strong><small></small></div><div class="pct"></div></div>
+        <div class="chips"></div>
         <div class="gap"></div>
-        ${image ? `<div class="car"><img alt="" src="${esc(image)}">${this._config.light_effects ? LIGHTS : ""}</div>` : ""}
+        ${image ? `<div class="car"><img alt="" src="${esc(image)}">${this._config.light_effects ? LIGHTS : ""}<div class="scan"></div></div>` : ""}
+        <div class="sky"></div>
         <div class="streak"><i></i></div>
         <div class="base"><div class="bar" role="img"><div class="fill" style="width:0"></div><div class="mark" hidden></div></div><div class="stat"></div></div>
       </section>
-      <section class="panel"><div class="err" role="alert"></div><div class="tiles"></div><div class="facts"></div></section>
+      <section class="panel"><div class="err" role="alert"></div><div class="tip-box"></div><div class="quick"></div><div class="tiles"></div><div class="facts"></div></section>
     </div></ha-card>`;
     this._parts = {};
     const stage = this._q(".stage");
@@ -268,8 +376,9 @@ class Ev9Card extends HTMLElement {
   _draw(force) {
     if (!this._hass || !this._config) return;
     const s = this._find();
-    const sun = this._hass.states["sun.sun"]?.state;
-    const sig = JSON.stringify([s, sun, this._busy, this._draft, this._sure, this._error]);
+    const sunNow = this._hass.states["sun.sun"];
+    const sun = skyFor(sunNow?.attributes?.elevation, sunNow?.state === "below_horizon");
+    const sig = JSON.stringify([s, sun, this._leave, this._more, this._note, this._busy, this._draft, this._sure, this._error]);
     if (!force && sig === this._sig) return;
     this._sig = sig;
     this._s = s;
@@ -284,8 +393,9 @@ class Ev9Card extends HTMLElement {
 
   _btn(a, label, cls = "", off = false) {
     const busy = this._busy[a.split(":")[0]];
-    return `<button data-a="${a}" class="${cls}" ${off || busy ? "disabled" : ""}>${busy ? "Sending…" : label}</button>`;
+    return `<button data-a="${a}" class="${cls}" ${off || this._working() ? "disabled" : ""}>${busy ? "Sending…" : label}</button>`;
   }
+  _working() { return Object.keys(this._busy).length > 0; }
   _stepper(key, label, value, suffix, min, max, off) {
     return `<div class="step"><button data-a="${key}:down" aria-label="Lower ${label}" ${off || value <= min ? "disabled" : ""}>−</button><output>${value}${suffix}</output><button data-a="${key}:up" aria-label="Raise ${label}" ${off || value >= max ? "disabled" : ""}>+</button></div>`;
   }
@@ -313,7 +423,15 @@ class Ev9Card extends HTMLElement {
     on("lit", lock === "unlocked" || open.length);
     on("warm", climateOn && warm);
     on("cool", climateOn && !warm);
-    on("night", sun === "below_horizon");
+    for (const k of ["night", "golden", "day"]) on(k, sun === k);
+    const home = s.tracker?.state === "home" || !known(s.tracker);
+    const driving = !home && s.engine?.state === "on" && !climateOn;
+    on("dull", s.weather && DULL.includes(s.weather.state));
+    on("fog", home && s.weather?.state === "fog");
+    on("moving", driving);
+    on("busy", this._working());
+    if (driving && sun === "night") on("lit", true);
+    this._weather(home && s.weather ? WET[s.weather.state] || "" : "");
 
     const when = known(s.updated) ? new Date(s.updated.state) : null;
     const old = when && Date.now() - when > 12 * 3600000;
@@ -329,40 +447,92 @@ class Ev9Card extends HTMLElement {
     const mark = this._q(".mark");
     mark.hidden = limit === null || limit >= 100;
     mark.style.left = `${limit ?? 0}%`;
+    // The car's estimate was true when it last reported, so count from then.
+    const mins = num(s.minutesLeft) && when ? num(s.minutesLeft) * ({ h: 60, s: 1 / 60 }[s.minutesLeft.attributes.unit_of_measurement] || 1) : 0;
+    const doneAt = mins ? +when + mins * 60000 : 0;
+    const full = plugged && !charging && limit !== null && pct !== null && pct >= limit - 1;
     const status = charging
-      ? `Charging${kw ? ` at ${Math.round(kw * 10) / 10} kW` : ""}${left ? `, about ${left} left` : ""}`
+      ? `Charging${kw ? ` at ${Math.round(kw * 10) / 10} kW` : ""}${doneAt > Date.now() ? `, done around ${clock(doneAt)}` : left && !when ? `, about ${left} left` : ""}`
+      : full ? "Charged and ready"
       : plugged ? "Plugged in, not charging"
       : known(s.plugged) ? "Not plugged in" : "Charging status unavailable";
     this._set(".stat", `${status}${limit !== null && (plugged || charging) ? `. Stops at ${limit}%` : ""}`);
 
+    // Chips over the scene
+    const out = s.weather?.temp ?? null;
+    const outF = out === null ? null : s.weather.unit === "°C" ? out * 1.8 + 32 : out;
+    const chips = [];
+    if (this._note) chips.push(`<span class="good" role="status">${esc(this._note)}</span>`);
+    if (driving) chips.push("<span>On the road</span>");
+    else if (s.tracker && !home) {
+      const z = this._hass.states["zone.home"]?.attributes, t = s.tracker.attributes;
+      const d = z && Number.isFinite(t.latitude) ? miles(z.latitude, z.longitude, t.latitude, t.longitude) : null;
+      const km = unit === "km";
+      chips.push(`<span>${d === null ? "Away from home" : `About ${Math.max(1, Math.round(km ? d * 1.609 : d))} ${km ? "km" : "mi"} from home`}</span>`);
+    } else if (known(s.tracker)) chips.push("<span>At home</span>");
+    if (out !== null) chips.push(`<span>${Math.round(out)}° ${esc(SKYWORD[s.weather.state] ?? s.weather.state)}</span>`);
+    this._set(".chips", chips.join("") + '<span class="count" hidden></span>');
+    this._climateOn = climateOn;
+    this._countdown();
+
     // Controls
+    const comfort = comfortFor(outF, this._config.seat_comfort !== false);
+    const canClimate = known(s.climate);
+    const cold = outF !== null && outF <= 50, hot = outF !== null && outF >= 80;
+    const quick = (a, icon, label, cls = "", off = false) => {
+      const busy = this._busy[a.split(":")[0]];
+      return `<button data-a="${a}" class="${cls}" ${off || this._working() ? "disabled" : ""}><ha-icon icon="mdi:${icon}"></ha-icon>${busy ? "Sending…" : label}</button>`;
+    };
+    const secure = lock === "locked" && !climateOn;
+    this._set(".quick", view ? "" : [
+      s.climate ? (climateOn ? quick("stop", "fan-off", "Stop climate", "hot") : quick("ready", cold ? "fire" : hot ? "snowflake" : "car-key", "Get ready", "go", !canClimate)) : "",
+      s.climate ? quick("defrost", "car-defrost-front", "Defrost", "", !canClimate || climateOn) : "",
+      s.lock ? quick("secure", secure ? "shield-check" : "shield-lock", secure ? "Secured" : "Lock up", "", secure || !known(s.lock)) : "",
+      s.tracker ? quick("find", "map-marker", "Find car") : "",
+    ].join(""));
+
+    // One timely suggestion at most
+    const today = new Date().toDateString();
+    const tip = view || this._working() ? null : [
+      old && s.refresh && !cooling && ["old", "These readings are getting old.", "refresh", "Refresh"],
+      pct !== null && pct <= 20 && !plugged && ["low", home ? "Battery is low. Plug in before tomorrow." : "Battery is low. Plan a charge soon.", "", ""],
+      canClimate && !climateOn && home && outF !== null && (outF <= 40 || outF >= 88) && ["temp", `It's ${Math.round(out)}° outside.`, "ready", outF <= 40 ? "Warm it up" : "Cool it down"],
+      num(s.limitAc) === 100 && this._draft.limitAc === undefined && ["limit", "Home charging fills to 100%.", "preset:80", "Use 80%"],
+    ].filter(Boolean).find(([id]) => store.get("tip-" + id) !== today);
+    this._set(".tip-box", tip ? `<div class="tip"><span>${tip[1]}</span>${tip[2] ? this._btn(tip[2], tip[3]) : ""}<button class="x" data-a="dismiss:${tip[0]}" aria-label="Hide this until tomorrow">×</button></div>` : "");
+
     const tiles = [];
     const tile = (icon, title, detail, control = "", cls = "") =>
-      tiles.push(`<div class="tile ${cls}"><div class="head"><ha-icon icon="mdi:${icon}"></ha-icon><div><b>${title}</b><small>${detail}</small></div></div>${control && !view ? `<div class="ctl">${control}</div>` : ""}</div>`);
+      tiles.push(`<div class="tile ${cls}"><div class="head"><ha-icon icon="mdi:${icon}"></ha-icon><div><b>${title}</b><small>${detail}</small></div></div>${control && !view ? control : ""}</div>`);
+    const ctl = (html) => `<div class="ctl">${html}</div>`;
 
     if (open.length) tile("car-door", open.length === 1 ? `${open[0]} is open` : `${open.length} things are open`, open.length > 1 ? open.join(", ") : "Close it before you lock", "", "alert wide");
     if (s.lock) {
-      if (lock === "locked") tile("lock", "Locked", open.length ? "Something is open" : readable ? "All closed" : "Doors unknown", this._btn("unlock", this._sure ? "Tap to confirm" : "Unlock", this._sure ? "sure" : ""));
-      else if (lock === "unlocked") tile("lock-open-variant", "Unlocked", "Not secured", this._btn("lock", "Lock", "go"), "alert");
-      else tile("lock-question", "Lock unknown", "Waiting for the car", this._btn("lock", "Lock"));
+      if (lock === "locked") tile("lock", "Locked", open.length ? "Something is open" : readable ? "All closed" : "Doors unknown", ctl(this._btn("unlock", this._sure ? "Tap to confirm" : "Unlock", this._sure ? "sure" : "")));
+      else if (lock === "unlocked") tile("lock-open-variant", "Unlocked", "Not secured", ctl(this._btn("lock", "Lock", "go")), "alert");
+      else tile("lock-question", "Lock unknown", "Waiting for the car", ctl(this._btn("lock", "Lock")));
     }
     if (s.chargeSwitch && (plugged || charging))
-      tile("ev-station", charging ? "Charging" : "Plugged in", charging ? "In progress" : "Ready to start", this._btn(charging ? "charge:stop" : "charge:start", charging ? "Stop" : "Start", charging ? "" : "go"), charging ? "live" : "");
-    else if (known(s.plugged)) tile("ev-plug-ccs1", "Unplugged", "Plug in to charge");
+      tile("ev-station", charging ? "Charging" : full ? "Charged" : "Plugged in", charging ? "In progress" : full ? "Ready to drive" : "Ready to start", ctl(this._btn(charging ? "charge:stop" : "charge:start", charging ? "Stop" : "Start", charging || full ? "" : "go")), charging || full ? "live" : "");
+    else if (known(s.plugged)) tile("ev-plug-ccs1", "Unplugged", limit === null ? "Plug in to charge" : `Will charge to ${limit}%`);
     if (s.climate) {
       const a = s.climate.attributes;
-      const off = !known(s.climate) || this._busy.climate;
-      tile(climateOn ? "fan" : "car-seat-heater", "Climate", climateOn ? `Running${a.temperature ? ` at ${a.temperature}°` : ""}` : known(s.climate) ? "Set the cabin before you leave" : "Unavailable",
-        climateOn ? this._btn("climate:stop", "Stop")
-          : this._stepper("temp", "temperature", temp, "°", a.min_temp ?? 62, a.max_temp ?? 82, off) + this._btn("climate:start", "Start", "go", off), `wide${climateOn ? " on" : ""}`);
+      const plan = [`${temp}°`, ...comfort.label].join(", ");
+      const seg = [10, 20, 30].map((m) => `<button data-a="leave:${m}" aria-pressed="${this._leave === m}">${m}</button>`).join("");
+      tile(climateOn ? "fan" : "car-seat-heater", climateOn ? "Climate is running" : "Get ready", climateOn ? (a.temperature ? `Set to ${a.temperature}°` : "On") : canClimate ? `Will set ${plan}` : "Unavailable",
+        climateOn ? "" : `<div class="setrow"><span>Cabin</span>${this._stepper("temp", "temperature", temp, "°", a.min_temp ?? 62, a.max_temp ?? 82, !canClimate)}</div><div class="setrow"><span>Run (min)</span><div class="seg">${seg}</div></div>`, `wide${climateOn ? " on" : ""}`);
     }
-    const limits = [["limitAc", "Home limit", "Everyday charging"], ["limitDc", "Fast limit", "DC stations"]].map(([key, label, detail]) => {
-      const n = this._draft[key] ?? num(s[key]);
-      if (n === null) return "";
-      const a = s[key].attributes;
-      return `<div class="limit"><span><b>${label}</b><small>${this._busy[key] ? "Sending…" : detail}</small></span>${view ? `<b>${n}%</b>` : this._stepper(key, label, n, "%", a.min ?? 50, a.max ?? 100, this._busy[key])}</div>`;
-    }).join("");
-    if (limits) tiles.push(`<div class="tile wide limits">${limits}</div>`);
+    const ac = this._draft.limitAc ?? num(s.limitAc);
+    if (ac !== null && !view) {
+      const p = (n, label) => `<button data-a="preset:${n}" aria-pressed="${ac === n}" ${this._working() ? "disabled" : ""}>${label} ${n}%</button>`;
+      const fine = !this._more ? "" : [["limitAc", "Home limit", "Everyday charging"], ["limitDc", "Fast limit", "DC stations"]].map(([key, label, detail]) => {
+        const n = this._draft[key] ?? num(s[key]);
+        if (n === null) return "";
+        const a = s[key].attributes;
+        return `<div class="limit"><span><b>${label}</b><small>${this._busy[key] ? "Sending…" : detail}</small></span>${this._stepper(key, label, n, "%", a.min ?? 50, a.max ?? 100, this._busy[key])}</div>`;
+      }).join("");
+      tile("battery-charging-80", "Charge to", this._busy.limitAc ? "Sending…" : `Home limit is ${ac}%`, `<div class="seg">${p(80, "Daily")}${p(100, "Trip")}</div>${fine}<button class="link" data-a="more" aria-expanded="${!!this._more}">${this._more ? "Hide exact limits" : "Set exact limits"}</button>`, "wide");
+    }
     if (s.tires?.state === "on") tile("car-tire-alert", "Tire pressure warning", "Check all four tires", "", "alert wide");
     const v12 = num(s.battery12v);
     if (v12 !== null && v12 < 60) tile("car-battery", "12V battery is low", `${v12}%. Avoid waking the car until it has been driven or charged`, "", "alert wide");
@@ -372,6 +542,63 @@ class Ev9Card extends HTMLElement {
     const fact = (label, value) => (value ? `<span>${label} <b>${value}</b></span>` : "");
     const dist = (e) => (num(e) === null ? "" : `${Math.round(num(e)).toLocaleString()} ${esc(e.attributes.unit_of_measurement || "")}`);
     this._set(".facts", fact("Odometer", dist(s.odometer)) + fact("Next service in", dist(s.service)) + fact("Tires", s.tires?.state === "off" ? "OK" : "") + fact("12V battery", v12 === null ? "" : `${Math.round(v12)}%`));
+  }
+
+  _weather(kind) {
+    if (this._kind === kind && this._parts[".sky"] !== undefined) return;
+    this._kind = kind;
+    this._q(".sky").className = `sky ${kind}`;
+    const n = kind.includes("heavy") ? 60 : kind.includes("rain") ? 34 : kind.includes("snow") ? 40 : 0;
+    this._set(".sky", Array.from({ length: n }, () => {
+      const r = Math.random, size = kind.includes("snow") ? `;scale:${(0.4 + r() * 0.9).toFixed(2)}` : "";
+      return `<i style="left:${(r() * 106).toFixed(1)}%;animation-delay:-${(r() * 7).toFixed(2)}s${size}"></i>`;
+    }).join(""));
+  }
+  _countdown() {
+    const el = this._built && this.shadowRoot.querySelector(".count");
+    if (!el) return;
+    const run = store.get("run");
+    if (run && this._climateOn && !run.seen) { run.seen = true; store.set("run", run); }
+    // Someone stopped it another way, or it is over.
+    if (run && ((run.seen && !this._climateOn) || Date.now() > run.end + 60000)) { store.set("run", null); el.hidden = true; return; }
+    el.hidden = !run;
+    if (!run) return;
+    const s = Math.max(0, Math.ceil((run.end - Date.now()) / 1000));
+    el.textContent = s ? `Climate runs ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} more` : "Time to go";
+  }
+  _play(name, ms) {
+    const stage = this._built && this._q(".stage");
+    if (!stage) return;
+    stage.classList.remove(name);
+    void stage.offsetWidth;
+    stage.classList.add(name);
+    clearTimeout(this._timers[name]);
+    this._timers[name] = setTimeout(() => stage.classList.remove(name), ms);
+  }
+  _say(text) {
+    this._note = text;
+    clearTimeout(this._timers.note);
+    this._timers.note = setTimeout(() => { this._note = null; this._draw(); }, 6000);
+    this._draw();
+  }
+  // Only claims it once the car itself reports it.
+  _sayLock(want, done, verb) {
+    this._say(this._s.lock?.state === want ? done : `${verb} sent, waiting for the car`);
+  }
+  async _startClimate(key, extra, note) {
+    const s = this._s;
+    const minutes = this._leave;
+    let ok;
+    if (this._hass.services?.[PLATFORM]?.start_climate) {
+      ok = await this._send(key, PLATFORM, "start_climate", null, { device_id: s.device, climate: true, duration: minutes, heating: "0", defrost: false, ...extra });
+    } else {
+      // Older integrations: the climate entity cannot set seats or a run time.
+      ok = await this._send(key, "climate", "set_temperature", s.climate, { temperature: extra.temperature, hvac_mode: "auto" });
+    }
+    if (!ok) return;
+    if (this._hass.services?.[PLATFORM]?.start_climate) store.set("run", { end: Date.now() + minutes * 60000 });
+    this._play("flash", 1700);
+    this._say(note);
   }
 
   _temp() {
@@ -384,6 +611,31 @@ class Ev9Card extends HTMLElement {
     const [what, dir] = action.split(":");
     const s = this._s;
     if (this._config.read_only) return;
+    if (what === "more") { this._more = !this._more; return this._draw(); }
+    if (what === "leave") { this._leave = +dir; store.set("leave", this._leave); return this._draw(); }
+    if (what === "dismiss") { store.set("tip-" + dir, new Date().toDateString()); return this._draw(true); }
+    if (what === "find") return this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: s.tracker.entity_id } }));
+    if (this._working() && !["temp", "limitAc", "limitDc"].includes(what)) return;
+    if (what === "ready") {
+      const w = s.weather;
+      const out = w?.temp == null ? null : w.unit === "°C" ? w.temp * 1.8 + 32 : w.temp;
+      const c = comfortFor(out, this._config.seat_comfort !== false);
+      return this._startClimate("ready", { temperature: this._temp(), ...c.data }, "Climate is starting");
+    }
+    if (what === "defrost") {
+      const max = s.climate.attributes.max_temp ?? 82;
+      return this._startClimate("defrost", { temperature: Math.min(max, max < 50 ? 26 : 78), defrost: true, heating: "4" }, "Defrost is starting");
+    }
+    if (what === "stop") {
+      return this._send(what, "climate", "set_hvac_mode", s.climate, { hvac_mode: "off" }).then((ok) => { if (ok) { store.set("run", null); this._say("Climate stopped"); } });
+    }
+    if (what === "secure") return this._secure();
+    if (what === "preset") {
+      const value = +dir;
+      if (value === num(s.limitAc)) return;
+      this._draft.limitAc = value;
+      return this._send("limitAc", "number", "set_value", s.limitAc, { value }).then((ok) => { delete this._draft.limitAc; if (ok) this._say(`Home charging set to ${value}%`); this._draw(); });
+    }
     if (what === "unlock") {
       clearTimeout(this._timers.sure);
       if (!this._sure) {
@@ -392,17 +644,11 @@ class Ev9Card extends HTMLElement {
         return this._draw();
       }
       this._sure = false;
-      return this._send(what, "lock", "unlock", s.lock);
+      return this._send(what, "lock", "unlock", s.lock).then((ok) => { if (ok) { this._play("blink", 1800); this._sayLock("unlocked", "Unlocked", "Unlock"); } });
     }
-    if (what === "lock") return this._send(what, "lock", "lock", s.lock);
+    if (what === "lock") return this._send(what, "lock", "lock", s.lock).then((ok) => { if (ok) { this._play("blink", 900); this._sayLock("locked", "Locked", "Lock"); } });
     if (what === "refresh") { this._refreshed = Date.now(); return this._send(what, "button", "press", s.refresh); }
     if (what === "charge") return this._send(what, "switch", dir === "start" ? "turn_on" : "turn_off", s.chargeSwitch);
-    if (what === "climate") {
-      // One call sets the temperature and starts, so the car is not started twice.
-      return dir === "start"
-        ? this._send(what, "climate", "set_temperature", s.climate, { temperature: this._temp(), hvac_mode: "auto" })
-        : this._send(what, "climate", "set_hvac_mode", s.climate, { hvac_mode: "off" });
-    }
     if (what === "temp") {
       const a = s.climate.attributes;
       const step = (a.target_temp_step || 1) * (dir === "up" ? 1 : -1);
@@ -424,19 +670,40 @@ class Ev9Card extends HTMLElement {
     }
   }
 
-  async _send(key, domain, service, entity, data = {}) {
-    if (!entity || this._busy[key]) return;
+  async _secure() {
+    const s = this._s;
+    const climate = known(s.climate) && s.climate.state !== "off";
+    if (climate) {
+      if (!await this._send("secure", "climate", "set_hvac_mode", s.climate, { hvac_mode: "off" })) return;
+      store.set("run", null);
+      if (this._s.lock?.state !== "locked") await pause(3000); // Kia ignores a command sent right after another
+    }
+    if (this._s.lock?.state !== "locked" && !await this._send("secure", "lock", "lock", this._s.lock)) return;
+    this._play("blink", 900);
+    this._sayLock("locked", climate ? "Locked, climate off" : "Locked", "Lock");
+  }
+
+  // Commands go one at a time, because Kia rejects overlapping ones. Resolves to true if accepted.
+  _send(key, domain, service, entity, data = {}) {
+    if (this._busy[key]) return Promise.resolve(false);
     this._busy[key] = true;
     this._error = null;
     this._draw();
-    try {
-      await this._hass.callService(domain, service, { entity_id: entity.entity_id, ...data });
-    } catch (err) {
-      this._error = `Kia didn't accept that: ${err?.message || "unknown error"}. Check the car before trying again.`;
-      if (key === "refresh") this._refreshed = 0;
-    }
-    delete this._busy[key];
-    this._draw();
+    const run = async () => {
+      let ok = true;
+      try {
+        await this._hass.callService(domain, service, entity ? { entity_id: entity.entity_id, ...data } : data);
+      } catch (err) {
+        ok = false;
+        this._error = `Kia didn't accept that: ${err?.message || "unknown error"}. Check the car before trying again.`;
+        if (key === "refresh") this._refreshed = 0;
+      }
+      delete this._busy[key];
+      this.dispatchEvent(new CustomEvent("haptic", { bubbles: true, composed: true, detail: ok ? "success" : "failure" }));
+      this._draw();
+      return ok;
+    };
+    return (this._queue = this._queue.then(run, run));
   }
 }
 
