@@ -1,6 +1,6 @@
 /* EV9 Card for Home Assistant. No other plugins needed.
  * Reads the vehicle from the "Kia Uvo / Hyundai Bluelink" (kia_uvo) integration. */
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 const PLATFORM = "kia_uvo";
 const CONFIRM_MS = 5000;        // unlock must be tapped twice within this time
 const LIMIT_SEND_DELAY = 1500;  // several taps on a limit become one command
@@ -711,3 +711,6 @@ if (!customElements.get("ev9-card")) customElements.define("ev9-card", Ev9Card);
 window.customCards = window.customCards || [];
 window.customCards.push({ type: "ev9-card", name: "EV9 Card", description: "Range, charging, climate and locks for a Kia EV", preview: false });
 console.info(`EV9 Card ${VERSION}`);
+
+// The 3D house card is large, so it loads on its own after this one.
+import(new URL(`./home-3d.js?v=${VERSION}`, import.meta.url)).catch((e) => console.warn("Home 3D did not load", e));

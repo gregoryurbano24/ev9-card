@@ -40,6 +40,16 @@ The card finds your car by itself.
 | `seat_comfort` | Set to `false` to leave the seats out of Get ready |
 | `read_only` | Hides every control. Useful on a wall tablet kids can reach |
 
+## 3D house card
+
+The same download includes `custom:home-3d-card`, a live 3D model of a house. Lights glow in their real color and brightness. Tap a light to toggle it, or tap a room for brightness and color. The car shows in the garage when it is home.
+
+The card holds no house of its own. The floor plan goes in the `house` setting on your own dashboard, so it stays inside Home Assistant. `Move lights` lets an admin drag lights to the right spot.
+
+`home-3d.js` is built from `src/home-3d.src.js` with three.js (MIT license):
+
+`npx esbuild src/home-3d.src.js --bundle --minify --format=esm --legal-comments=inline --outfile=home-3d.js`
+
 ## Update
 
 Home Assistant shows an update when a new release is published here. Read the notes, then choose **Update**. To go back, open the card in the Marketplace and pick an older version.
