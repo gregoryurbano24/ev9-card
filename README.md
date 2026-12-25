@@ -2,7 +2,7 @@
 
 One Home Assistant card for a Kia EV: range, battery, charging, climate, locks and open doors. It needs no other card plugins.
 
-**Version 0.4** adds a live 3D house card. Version 0.3 added one-tap actions and a scene that follows the real weather, time of day and what your car is doing.
+**Version 0.5** gives the 3D house card real shadows, detailed furniture, trim, doors and railings. Version 0.4 added the card. Version 0.3 added one-tap actions and a scene that follows the real weather, time of day and what your car is doing.
 
 ## One-tap actions
 
@@ -46,7 +46,7 @@ The same download includes `custom:home-3d-card`, a live 3D model of a house. Li
 
 The card holds no house of its own. The floor plan goes in the `house` setting on your own dashboard, so it stays inside Home Assistant. `Move lights` lets an admin drag lights to the right spot.
 
-`home-3d.js` is built from `src/home-3d.src.js` with three.js (MIT license):
+`home-3d.js` is built from `src/home-3d.src.js` and `src/furn.js` with three.js (MIT license):
 
 `npx esbuild src/home-3d.src.js --bundle --minify --format=esm --legal-comments=inline --outfile=home-3d.js`
 
