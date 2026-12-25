@@ -2,6 +2,8 @@
  * The house itself comes from the card's settings. No layout is stored in this file. */
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { Kit, BUILD } from "./furn.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -53,7 +55,7 @@ function canvasTex(w, h, draw, repeatFt) {
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const shade = (hex, k) => { const c = new THREE.Color(hex); c.multiplyScalar(k); return "#" + c.getHexString(); };
 function makeMaterials(colors) {
-  const c = { brick: "#8c3d33", mortar: "#a88f84", siding: "#84817d", trim: "#ece9e2", roof: "#474a50", metal: "#2f3236", grass: "#5f8f45", drive: "#b9b5ac", door: "#9fc3c8", shutter: "#26282b", wood: "#b07b45", vinyl: "#a39a90", carpet: "#cfcac2", tile: "#d9d7d2", concrete: "#a5a49f", garage: "#53565b", deck: "#77716a", mulch: "#7a4a35", ...colors };
+  const c = { brick: "#8c3d33", mortar: "#a88f84", siding: "#84817d", trim: "#ece9e2", roof: "#474a50", metal: "#2f3236", grass: "#5f8f45", drive: "#b9b5ac", door: "#9fc3c8", shutter: "#26282b", wood: "#b07b45", vinyl: "#a39a90", carpet: "#d6cdbf", tile: "#d6bfa1", hall: "#8b7f74", concrete: "#a5a49f", garage: "#53565b", deck: "#77716a", mulch: "#7a4a35", ...colors };
   const M = (map, extra) => new THREE.MeshStandardMaterial({ map, roughness: 0.95, ...extra });
   const flat = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
   const brick = canvasTex(256, 256, (g, w, h) => {
@@ -64,24 +66,39 @@ function makeMaterials(colors) {
     for (let r = 0; r < 8; r++) { g.fillStyle = c.siding; g.fillRect(0, r * 16, w, 16); g.fillStyle = shade(c.siding, 0.62); g.fillRect(0, r * 16 + 14, w, 2); }
   }, 5);
   const roof = canvasTex(256, 256, (g, w, h) => {
-    for (let r = 0; r < 16; r++) for (let i = 0; i < 16; i++) { g.fillStyle = shade(c.roof, 0.78 + rnd() * 0.42); g.fillRect(i * 16 + (r % 2) * 8, r * 16, 16, 15); }
+    for (let r = 0; r < 16; r++) for (let i = -1; i < 16; i++) { g.fillStyle = shade(c.roof, 0.78 + rnd() * 0.42); g.fillRect(i * 16 + (r % 2) * 8, r * 16, 16, 15); }
     g.fillStyle = "#0003"; for (let r = 0; r < 16; r++) g.fillRect(0, r * 16 + 14, w, 2);
   }, 8);
-  const wood = canvasTex(256, 256, (g, w, h) => {
-    for (let i = 0; i < 8; i++) { let y = -rnd() * 128; while (y < h) { const l = 90 + rnd() * 90; g.fillStyle = shade(c.wood, 0.86 + rnd() * 0.26); g.fillRect(i * 32, y, 31, l - 1); y += l; } }
-  }, 6);
-  const vinyl = canvasTex(256, 256, (g, w, h) => {
-    for (let i = 0; i < 8; i++) { let y = -rnd() * 128; while (y < h) { const l = 90 + rnd() * 90; g.fillStyle = shade(c.vinyl, 0.86 + rnd() * 0.26); g.fillRect(i * 32, y, 31, l - 1); y += l; } }
-  }, 6);
+  const planks = (col, k) => canvasTex(512, 512, (g, w, h) => {
+    const n = 10, pw = w / n;
+    for (let i = 0; i < n; i++) { let y = -rnd() * 260; while (y < h) { const l = 200 + rnd() * 210, base = 0.84 + rnd() * 0.3; g.fillStyle = shade(col, base); g.fillRect(i * pw, y, pw, l);
+      for (let q = 0; q < 16; q++) { g.fillStyle = shade(col, base * (0.86 + rnd() * 0.2)) + "66"; g.fillRect(i * pw + rnd() * pw, y + rnd() * l * 0.5, 0.8 + rnd() * 1.4, l * (0.3 + rnd() * 0.5)); }
+      g.fillStyle = "#0000004d"; g.fillRect(i * pw, y + l - 1.5, pw, 1.5); g.fillRect((i + 1) * pw - 1.2, y, 1.2, l); y += l; } }
+  }, k);
+  const wood = planks(c.wood, 3.4), vinyl = planks(c.vinyl, 5);
+  const carpet = canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = c.carpet; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 26; i++) { const x = 90 + rnd() * (w - 180), y = 90 + rnd() * (h - 180), r = 40 + rnd() * 50, q = g.createRadialGradient(x, y, 0, x, y, r), d = rnd() > 0.5; q.addColorStop(0, d ? "#ffffff0b" : "#00000008"); q.addColorStop(1, "#0000"); g.fillStyle = q; g.fillRect(0, 0, w, h); }
+    for (let i = 0; i < 42000; i++) { g.fillStyle = rnd() > 0.5 ? "#ffffff2e" : "#5a504422"; g.fillRect(rnd() * w, rnd() * h, 1.6, 1.6); }
+  }, 5);
+  const trellis = canvasTex(256, 256, (g, w, h) => { // patterned hall runner carpet
+    g.fillStyle = c.hall; g.fillRect(0, 0, w, h); g.strokeStyle = shade(c.hall, 1.75); g.lineWidth = 5; const n = 4, S = w / n;
+    for (let i = -1; i <= n; i++) for (let k = -1; k <= n; k++) { const x = (i + (k % 2 ? 0.5 : 0)) * S, y = k * S; g.beginPath(); for (let a = 0; a < 6; a++) { const t = (a / 6) * 6.283 + 0.5236; g[a ? "lineTo" : "moveTo"](x + Math.cos(t) * S * 0.46, y + Math.sin(t) * S * 0.56); } g.closePath(); g.stroke(); }
+    for (let i = 0; i < 9000; i++) { g.fillStyle = rnd() > 0.5 ? "#ffffff18" : "#00000020"; g.fillRect(rnd() * w, rnd() * h, 1.5, 1.5); }
+  }, 2.6);
+  const tile = canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = shade(c.tile, 0.78); g.fillRect(0, 0, w, h); const n = 4, S = w / n;
+    for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) { g.fillStyle = shade(c.tile, 0.92 + rnd() * 0.16); g.fillRect(i * S + 2, k * S + 2, S - 4, S - 4); for (let q = 0; q < 26; q++) { g.fillStyle = rnd() > 0.5 ? "#ffffff24" : "#7a5a3a1c"; g.beginPath(); g.ellipse(i * S + 8 + rnd() * (S - 16), k * S + 8 + rnd() * (S - 16), 3 + rnd() * 16, 2 + rnd() * 6, rnd() * 3, 0, 7); g.fill(); } }
+  }, 5.6); tile.rotation = 0;
   const grass = canvasTex(256, 256, (g, w, h) => {
     g.fillStyle = c.grass; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 2600; i++) { g.fillStyle = shade(c.grass, 0.8 + rnd() * 0.4); g.fillRect(rnd() * w, rnd() * h, 2, 3); }
   }, 16);
   return {
-    c, brick: M(brick), siding: M(siding), roof: M(roof, { side: THREE.DoubleSide }), wood: M(wood), vinyl: M(vinyl), grass: M(grass),
+    c, brick: M(brick), siding: M(siding), roof: M(roof, { side: THREE.DoubleSide }), wood: M(wood, { roughness: 0.42 }), vinyl: M(vinyl, { roughness: 0.55 }), carpet: M(carpet, { roughness: 1, bumpMap: carpet, bumpScale: 1.2 }), trellis: M(trellis, { roughness: 1 }), tile: M(tile, { roughness: 0.4 }), grass: M(grass),
     trim: flat(c.trim), metal: flat(c.metal, { metalness: 0.3, roughness: 0.6, side: THREE.DoubleSide }), drive: flat(c.drive), door: flat(c.door), shutter: flat(c.shutter),
-    carpet: flat(c.carpet), tile: flat(c.tile), concrete: flat(c.concrete), garage: flat(c.garage), deck: flat(c.deck), mulch: flat(c.mulch),
-    wall: flat("#eceae6"), cap: flat("#5a5d63"), shrub: flat("#33552f"), leaf: flat("#6f9950"), trunk: flat("#6b5846"), step: flat("#b9b2a8"),
+    concrete: flat(c.concrete), garage: flat(c.garage), deck: flat(c.deck), mulch: flat(c.mulch),
+    wall: flat("#e4e1da"), cap: flat("#3d4046", { roughness: 0.6 }), ridge: flat(shade(c.roof, 0.86)), white: flat("#f4f2ec", { roughness: 0.55 }), shrub: flat("#33552f"), leaf: flat("#6f9950"), trunk: flat("#6b5846"), step: flat("#b9b2a8"),
   };
 }
 
@@ -151,10 +168,11 @@ class Home3DCard extends HTMLElement {
     let r;
     try { r = new THREE.WebGLRenderer({ antialias: true, powerPreference: "low-power" }); }
     catch { card.insertAdjacentHTML("beforeend", `<div class="msg" style="padding-top:90px">This device can't show 3D graphics.</div>`); return; }
-    r.toneMapping = THREE.ACESFilmicToneMapping; r.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.06; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.shadowMap.autoUpdate = false; r.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     card.prepend(r.domElement); this._r = r;
     r.domElement.setAttribute("aria-label", "3D model of the house. Use the room list buttons for the same controls."); r.domElement.setAttribute("role", "img");
     this._scene = new THREE.Scene();
+    { const pm = new THREE.PMREMGenerator(r), env = new RoomEnvironment(); this._env = pm.fromScene(env, 0.04); this._scene.environment = this._env.texture; pm.dispose(); }
     this._cam = new THREE.PerspectiveCamera(38, 1, 1, 900);
     this._ctl = new OrbitControls(this._cam, r.domElement);
     Object.assign(this._ctl, { enableDamping: true, dampingFactor: 0.08, maxPolarAngle: 1.45, minDistance: 22, maxDistance: 260 });
@@ -162,6 +180,7 @@ class Home3DCard extends HTMLElement {
     this._ctl.addEventListener("change", () => { this._dirty = 2; });
     this._hemi = new THREE.HemisphereLight("#fff", "#665", 1.2); this._sun = new THREE.DirectionalLight("#fff", 2);
     this._scene.add(this._hemi, this._sun, this._sun.target);
+    this._sun.castShadow = true; const big = Math.min(innerWidth, innerHeight) > 700; this._sun.shadow.mapSize.set(big ? 4096 : 2048, big ? 4096 : 2048); this._sun.shadow.bias = -0.0004; this._sun.shadow.normalBias = 0.05; this._sun.shadow.radius = 3; this._kit = new Kit();
     this._mats = makeMaterials(H.colors);
     this._glow = glowTexture();
     this._cx = H.center[0]; this._cy = H.center[1];
@@ -186,41 +205,108 @@ class Home3DCard extends HTMLElement {
     this._ro?.disconnect(); this._ctl?.dispose();
     this._scene?.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material].flat()) { m?.map?.dispose(); m?.dispose?.(); } });
     if (this._r) { this._r.dispose(); this._r.forceContextLoss(); this._r.domElement.remove(); }
-    this._r = this._scene = this._ctl = null;
+    this._env?.dispose(); this._screens = null;
+    this._r = this._scene = this._ctl = this._env = null;
   }
   X(x) { return x - this._cx; } Z(y) { return y - this._cy; }
 
+  _shapes(list) { // [[outer ring, hole, ...], ...] with rings as flat x,y lists in feet
+    const ring = (r) => { const p = []; for (let i = 0; i < r.length; i += 2) p.push(new THREE.Vector2(this.X(r[i]), -this.Z(r[i + 1]))); return p; };
+    return list.map(([o, ...h]) => { const s = new THREE.Shape(ring(o)); for (const q of h) s.holes.push(new THREE.Path(ring(q))); return s; });
+  }
   _floor(f) {
-    const g = new THREE.Group(), M = this._mats, h = this._house.wall || 5.5;
+    const g = new THREE.Group(), M = this._mats, K = this._kit, h = this._house.wall || 5.5, X = (x) => this.X(x), Z = (y) => this.Z(y);
     g.userData.y = f.y;
-    const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), M.wall, f.walls.length), cap = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), M.cap, f.walls.length), m4 = new THREE.Matrix4();
-    f.walls.forEach(([a, b, c, d], i) => {
-      m4.makeScale(c - a, h, d - b).setPosition(this.X((a + c) / 2), h / 2, this.Z((b + d) / 2)); inst.setMatrixAt(i, m4);
-      m4.makeScale(c - a + 0.02, 0.14, d - b + 0.02).setPosition(this.X((a + c) / 2), h + 0.07, this.Z((b + d) / 2)); cap.setMatrixAt(i, m4);
-    });
-    g.add(inst, cap);
-    for (const w of f.glass || []) { const p = box(Math.max(w[2] - w[0], 0.3), h - 0.2, Math.max(w[3] - w[1], 0.3), this.X((w[0] + w[2]) / 2), h / 2, this.Z((w[1] + w[3]) / 2), new THREE.MeshStandardMaterial({ color: "#bcd6e4", transparent: true, opacity: 0.3, roughness: 0.1 })); g.add(p); }
-    for (const s of f.stairs || []) { const n = 9, along = s[4] === "y"; for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, up = (s[5] > 0 ? i + 1 : n - i) * 0.5; g.add(along ? box(s[2] - s[0], up, (s[3] - s[1]) / n, this.X((s[0] + s[2]) / 2), up / 2, this.Z(lerp(s[1], s[3], t)), M.step) : box((s[2] - s[0]) / n, up, s[3] - s[1], this.X(lerp(s[0], s[2], t)), up / 2, this.Z((s[1] + s[3]) / 2), M.step)); } }
-    for (const o of f.furniture || []) { const mat = new THREE.MeshStandardMaterial({ color: o[6], roughness: 0.9 }); g.add(box(o[2] - o[0], o[5] - o[4], o[3] - o[1], this.X((o[0] + o[2]) / 2), (o[4] + o[5]) / 2, this.Z((o[1] + o[3]) / 2), mat)); }
-    for (const r of f.rooms) {
-      const tiles = [], mat = M[r.floor || "carpet"].clone();
-      let cx = 0, cz = 0, area = 0;
-      for (const [a, b, c, d] of r.rects) {
-        const t = box(c - a, 0.4, d - b, this.X((a + c) / 2), -0.2, this.Z((b + d) / 2), mat);
-        t.userData = { room: r.id }; g.add(t); tiles.push(t); this._pick.push(t);
-        const s = (c - a) * (d - b); if (s > area) { area = s; cx = this.X((a + c) / 2); cz = this.Z((b + d) / 2); }
-      }
-      const lamp = r.area ? new THREE.PointLight("#ffd9a0", 0, 34, 1.4) : null;
-      if (lamp) { lamp.position.set(cx, 7, cz); g.add(lamp); }
-      const ring = new THREE.Mesh(new THREE.RingGeometry(1.6, 2, 40), new THREE.MeshBasicMaterial({ color: "#8fd3ff", transparent: true, opacity: 0, depthWrite: false }));
-      ring.rotation.x = -Math.PI / 2; ring.position.set(cx, 0.15, cz); g.add(ring);
-      this._rooms[r.id] = { ...r, fid: f.id, tiles, mat, lamp, ring, c: new THREE.Vector3(cx, 0.5, cz) };
+    const mesh = (geo, mat, cast = true, recv = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = recv; g.add(m); return m; };
+    const up = (geo) => geo.rotateX(-Math.PI / 2);
+    const wallG = up(new THREE.ExtrudeGeometry(this._shapes(f.shapes || []), { depth: h, bevelEnabled: false })); mesh(wallG, [M.cap, M.wall]);
+    if (f.slab) { const sl = up(new THREE.ExtrudeGeometry(this._shapes(f.slab), { depth: 0.65, bevelEnabled: false })); sl.translate(0, -0.69, 0); const u = sl.attributes.uv, p = sl.attributes.position, m = M[f.under || "carpet"], ft = m.map?.userData.ft || 1; for (let i = 0; i < u.count; i++) u.setXY(i, p.getX(i) / ft, p.getZ(i) / ft); mesh(sl, [m, M.step]); }
+    /* painted faces and white baseboards */
+    K.at(0, 0, 0);
+    for (const r of [...f.rooms, ...(f.paint || [])]) for (const [a, b, c, d, nx, ny] of r.faces || []) {
+      const L = Math.hypot(c - a, d - b), mx = X((a + c) / 2), mz = Z((b + d) / 2), ry = Math.atan2(nx, ny);
+      const pg = new THREE.PlaneGeometry(L, h); K.put(pg, K.mat(r.paint || "#d8d5cc", { roughness: 0.94 }), mx + nx * 0.13, h / 2, mz + ny * 0.13, 0, ry);
+      K.put(new THREE.BoxGeometry(L, 0.42, 0.07), M.white, mx + nx * 0.16, 0.21, mz + ny * 0.16, 0, ry);
     }
+    /* windows: wall below, white frame, glass */
+    const glass = K.mat("#c4dcea", { transparent: true, opacity: 0.26, roughness: 0.04, metalness: 0.1 });
+    for (const w of f.windows || []) {
+      const flat = w[2] - w[0] > w[3] - w[1], L = flat ? w[2] - w[0] : w[3] - w[1], T = flat ? w[3] - w[1] : w[2] - w[0], sill = w[4] ?? 2, n = w[5] || 1;
+      K.at(X((w[0] + w[2]) / 2), 0, Z((w[1] + w[3]) / 2), flat ? 0 : Math.PI / 2);
+      if (sill) { K.box(L + 0.02, sill, T, 0, 0, 0, M.wall, 0); K.box(L, 0.42, T + 0.34, 0, 0, 0, M.white, 0); K.box(L + 0.5, 0.14, T + 0.7, 0, sill, 0, M.white, 0.03); }
+      for (const s of [-1, 1]) K.box(0.24, h - sill, T + 0.3, s * (L / 2 - 0.1), sill, 0, M.white, 0.02);
+      for (let i = 1; i < n; i++) K.box(0.24, h - sill, T * 0.8, -L / 2 + (L * i) / n, sill, 0, M.white, 0.02);
+      K.box(L, 0.16, T * 0.5, 0, sill + (h - sill) * 0.55, 0, M.white, 0.02); K.box(L, h - sill, 0.06, 0, sill, 0, glass, 0);
+      if (w[6]) for (let i = 0; i < 14; i++) K.put(new THREE.BoxGeometry(L - 0.5, 0.03, 0.2), "#fbfaf6", 0, sill + 0.25 + i * ((h - sill - 0.2) / 14), T / 2 + 0.1, 0.5);
+    }
+    /* doors: casing plus an open leaf */
+    for (const [hx, hy, ex, ey, ang, kind] of f.doors || []) {
+      const L = Math.hypot(ex - hx, ey - hy), a = Math.atan2(-(ey - hy), ex - hx);
+      K.at(X((hx + ex) / 2), 0, Z((hy + ey) / 2), a); for (const s of [-1, 1]) K.box(0.3, h, 0.78, s * (L / 2 + 0.02), 0, 0, M.white, 0.03);
+      const leaf = (px, py, len, rot) => { K.at(X(px), 0, Z(py), rot); K.box(len, h - 0.12, 0.14, len / 2, 0.06, 0, M.white, 0.02); for (const s of [-1, 1]) { for (const [y, q] of [[0.45, 1.7], [2.5, 2.4]]) for (const t of [0.29, 0.71]) K.box(len * 0.33, q, 0.03, len * t, y, s * 0.075, "#e4e1d9", 0); K.ball(0.1, len - 0.25, 2.9, s * 0.18, "#2b2725", 1, 10); } };
+      if (kind === "open") continue;
+      if (kind === "double") { leaf(hx, hy, L / 2 - 0.05, a + ang); leaf(ex, ey, L / 2 - 0.05, a + Math.PI - ang); } else leaf(hx, hy, L - 0.08, a + ang);
+    }
+    /* stairs and the open space under them */
+    const down = new THREE.Group(); if (f.wells) { K.flush(g); down.userData.well = 1; g.add(down); }
+    for (const w of f.wells || []) {
+      for (const [a, b, c, d] of w.floor) { const pg = up(new THREE.PlaneGeometry(c - a, d - b)), m = M[w.mat || "wood"], u = pg.attributes.uv, ft = m.map?.userData.ft || 1; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * (c - a) / ft, u.getY(i) * (d - b) / ft); pg.translate(X((a + c) / 2), w.y, Z((b + d) / 2)); const q = mesh(pg, m, false); q.userData.well = 1; }
+      K.at(0, 0, 0); for (const [a, b, c, d, nx, ny] of w.faces) K.put(new THREE.PlaneGeometry(Math.hypot(c - a, d - b), -w.y - 0.02), K.mat(w.paint || "#d8d5cc", { side: THREE.DoubleSide }), X((a + c) / 2), w.y / 2, Z((b + d) / 2), 0, Math.atan2(nx, ny));
+    }
+    for (const s of f.stairs || []) {
+      const [x0, y0, x1, y1, ax, dir, z0 = 0, z1 = 4.5, n = 8] = s, along = ax === "y", len = along ? y1 - y0 : x1 - x0, wide = along ? x1 - x0 : y1 - y0; K.at(0, 0, 0);
+      for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, k = dir > 0 ? i + 1 : n - i, top = lerp(z0, z1, k / n), th = Math.min(top - z0, 1.2) || 0.4, x = along ? (x0 + x1) / 2 : lerp(x0, x1, t), y = along ? lerp(y0, y1, t) : (y0 + y1) / 2; const w = along ? wide : len / n, d = along ? len / n : wide; K.box(w, th, d, X(x), top - th, Z(y), "#efece5", 0); K.box(along ? w : w + 0.08, 0.09, along ? d + 0.08 : d, X(x), top - 0.04, Z(y), s[9] || "#7a4a26", 0.02); if (s[10]) K.box(along ? w * 0.72 : w + 0.1, 0.05, along ? d + 0.1 : d * 0.72, X(x), top + 0.04, Z(y), s[10], 0.02); }
+    }
+    if (f.wells) K.flush(down);
+    for (const [a, b, c, d, w = 0.3] of f.half || []) { const L = Math.hypot(c - a, d - b); K.at(X((a + c) / 2), 0, Z((b + d) / 2), Math.atan2(-(d - b), c - a)); K.box(L, 3.6, w, 0, 0, 0, M.wall, 0.02); K.box(L + 0.1, 0.12, w + 0.14, 0, 3.6, 0, M.white, 0.03); }
+    for (const [a, b, c, d, za = 0, zb = 0] of f.rails || []) { // black handrail, white balusters
+      const L = Math.hypot(c - a, d - b), dz = zb - za, n = Math.max(2, Math.round(L / 0.42)), dark = K.mat("#191716", { roughness: 0.35 }); K.at(0, 0, 0);
+      const ry = Math.atan2(-(d - b), c - a), tilt = Math.atan2(dz, L), my = (za + zb) / 2;
+      const bar = (y, w, q, m) => { const geo = new THREE.BoxGeometry(Math.hypot(L, dz), q, w); geo.rotateZ(tilt); geo.rotateY(ry); K.put(geo, m, X((a + c) / 2), my + y, Z((b + d) / 2)); };
+      bar(3.05, 0.26, 0.17, dark); bar(0.09, 0.34, 0.16, M.white);
+      for (let i = 1; i < n; i++) { const t = i / n; K.box(0.1, 2.9, 0.1, X(lerp(a, c, t)), lerp(za, zb, t) + 0.1, Z(lerp(b, d, t)), M.white, 0.02); }
+      for (const t of [0, 1]) { const x = X(lerp(a, c, t)), z = Z(lerp(b, d, t)), y = lerp(za, zb, t); K.box(0.32, 3.35, 0.32, x, y, z, dark, 0.04); K.ball(0.2, x, y + 3.5, z, dark, 0.8, 12); }
+    }
+    for (const [type, x, y, w, d, rot, o = {}] of f.items || []) { if (!BUILD[type]) continue; K.at(X(x), o.lift || 0, Z(y), -rot * Math.PI / 2); BUILD[type](K, w, d, { ...o, rnd }); }
+    K.flush(g);
+    for (const r of f.rooms) {
+      const mat = M[r.floor || "carpet"].clone(), tiles = []; let cx = 0, cz = 0, area = 0;
+      if (r.tint) mat.color.set(r.tint);
+      if (r.poly) {
+        const geo = up(new THREE.ShapeGeometry(this._shapes(r.poly))), u = geo.attributes.uv, p = geo.attributes.position, ft = mat.map?.userData.ft || 1, q = r.floor === "tile" ? Math.SQRT1_2 : 0;
+        for (let i = 0; i < u.count; i++) { const x = p.getX(i) / ft, z = p.getZ(i) / ft; u.setXY(i, q ? (x + z) * q : x, q ? (x - z) * q : z); }
+        const t = mesh(geo, mat, false); t.userData.room = r.id; tiles.push(t); this._pick.push(t);
+      }
+      for (const [a, b, c, d] of r.rects || []) {
+        const t = box(c - a, 0.4, d - b, X((a + c) / 2), -0.2, Z((b + d) / 2), mat); t.receiveShadow = true;
+        t.userData = { room: r.id }; g.add(t); tiles.push(t); this._pick.push(t);
+        const s = (c - a) * (d - b); if (s > area) { area = s; cx = X((a + c) / 2); cz = Z((b + d) / 2); }
+      }
+      if (r.at) { cx = X(r.at[0]); cz = Z(r.at[1]); }
+      const lamp = r.area ? new THREE.PointLight("#ffd9a0", 0, 32, 1.35) : null;
+      if (lamp) { lamp.position.set(cx, 4.9, cz); lamp.shadow.mapSize.set(512, 512); lamp.shadow.bias = -0.004; lamp.shadow.normalBias = 0.08; lamp.shadow.radius = 4; lamp.shadow.camera.near = 0.4; g.add(lamp); }
+      this._rooms[r.id] = { ...r, fid: f.id, tiles, mat, lamp, c: new THREE.Vector3(cx, 0.5, cz) };
+    }
+    this._contact(f, g);
     for (const t of f.screens || []) {
-      const m = box(t.size[0], t.size[1], t.size[2], this.X(t.at[0]), t.at[2], this.Z(t.at[1]), new THREE.MeshStandardMaterial({ color: "#0b0c0e", emissive: "#6fa8ff", emissiveIntensity: 0, roughness: 0.3 }));
+      const m = box(t.size[0], t.size[1], t.size[2], X(t.at[0]), t.at[2], Z(t.at[1]), new THREE.MeshStandardMaterial({ color: "#0b0c0e", emissive: "#6fa8ff", emissiveIntensity: 0, roughness: 0.2 }));
       m.userData = { more: t.entity }; g.add(m); this._pick.push(m); (this._screens ||= []).push({ ...t, m });
     }
     this._groups[f.id] = g; this._scene.add(g);
+  }
+  /* soft darkening where walls and furniture meet the floor */
+  _contact(f, g) {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [o] of f.shapes || []) for (let i = 0; i < o.length; i += 2) { x0 = Math.min(x0, o[i]); x1 = Math.max(x1, o[i]); y0 = Math.min(y0, o[i + 1]); y1 = Math.max(y1, o[i + 1]); }
+    if (x1 < x0) return; x0 -= 1; y0 -= 1; x1 += 1; y1 += 1;
+    const S = 1024 / Math.max(x1 - x0, y1 - y0), W = Math.ceil((x1 - x0) * S), H = Math.ceil((y1 - y0) * S), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const c = cv.getContext("2d"), off = 6000; c.shadowOffsetX = off; c.fillStyle = "#000";
+    const ink = (blur, a) => { c.shadowBlur = blur * S; c.shadowColor = `rgba(20,14,10,${a})`; };
+    const rings = () => { c.beginPath(); for (const s of f.shapes) for (const r of s) { for (let i = 0; i < r.length; i += 2) c[i ? "lineTo" : "moveTo"]((r[i] - x0) * S - off, (r[i + 1] - y0) * S); c.closePath(); } c.fill("evenodd"); };
+    ink(1.7, 0.5); rings(); ink(0.55, 0.35); rings();
+    for (const [type, x, y, w, d, rot, o = {}] of f.items || []) { if (["rug", "art", "curtain"].includes(type) || o.lift) continue; const q = rot % 2; ink(0.8, 0.6); const a = q ? d : w, b = q ? w : d; c.fillRect((x - a / 2 - x0) * S - off, (y - b / 2 - y0) * S, a * S, b * S); }
+    c.shadowColor = "transparent"; c.globalCompositeOperation = "destination-out"; for (const w of f.wells || []) for (const [a, b, e, d] of w.floor) c.fillRect((a - x0) * S, (b - y0) * S, (e - a) * S, (d - b) * S);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.set(this.X((x0 + x1) / 2), 0.018, this.Z((y0 + y1) / 2)); m.renderOrder = 1; g.add(m);
   }
 
   _bulb(id, room, at, index) {
@@ -228,16 +314,24 @@ class Home3DCard extends HTMLElement {
     let p = at;
     if (!p) { const n = index * 2.4; p = [room.c.x + this._cx + Math.cos(n) * 2.6, room.c.z + this._cy + Math.sin(n) * 2.6, 3]; }
     b.id = id; b.room = room.id; b.p = [...p];
-    b.ball = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), new THREE.MeshBasicMaterial({ color: "#77797d" }));
+    const kind = p[3] || (p[2] > 4.8 ? "can" : "table"), F = new THREE.Group(), base = new THREE.MeshStandardMaterial({ color: "#8a6a45", roughness: 0.4, metalness: 0.4 }), cy = (a, c, h, y, m, n = 24) => { const q = new THREE.Mesh(new THREE.CylinderGeometry(a, c, h, n, 1, m.side === THREE.DoubleSide), m); q.position.y = y; F.add(q); return q; };
+    b.kind = kind; b.fix = F;
+    b.shade = new THREE.MeshStandardMaterial({ color: "#e9e2d3", roughness: 0.9, side: kind === "can" || kind === "play" ? THREE.FrontSide : THREE.DoubleSide, emissive: "#000" });
+    if (kind === "can") { cy(0.34, 0.34, 0.06, 0, b.shade); cy(0.44, 0.44, 0.05, 0.04, this._mats.white); }
+    else if (kind === "play") { cy(0.13, 0.13, 1, 0, b.shade); cy(0.2, 0.2, 0.06, -0.5, this._mats.cap); }
+    else if (kind === "cone") { cy(0.42, 0.42, Math.max(1, p[2]), -p[2] / 2 + 0.3, b.shade); cy(0.5, 0.5, 0.12, -p[2] + 0.08, this._mats.cap); }
+    else { const tall = kind === "floor", low = tall ? p[2] : 1.25; cy(0.045, 0.045, low, -low / 2, base, 8); cy(tall ? 0.55 : 0.3, tall ? 0.6 : 0.36, 0.1, -low + 0.05, base); if (!tall) { const q = new THREE.Mesh(new THREE.SphereGeometry(0.27, 16, 12), base); q.position.y = -0.78; F.add(q); } cy(0.4, 0.62, 0.78, 0.12, b.shade, 28); }
+    F.traverse((o) => { if (o.isMesh) o.receiveShadow = false; });
+    b.ball = new THREE.Mesh(new THREE.SphereGeometry(kind === "can" ? 0.2 : 0.17, 12, 8), new THREE.MeshBasicMaterial({ color: "#77797d" }));
     b.hit = new THREE.Mesh(new THREE.SphereGeometry(1.35, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); b.hit.userData = { light: id };
     b.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this._glow, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
     b.pool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this._glow, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 })); b.pool.rotation.x = -Math.PI / 2;
-    g.add(b.ball, b.hit, b.halo, b.pool); this._pick.push(b.hit); this._bulbs[id] = b; this._place(b);
+    g.add(F, b.ball, b.hit, b.halo, b.pool); this._pick.push(b.hit); this._bulbs[id] = b; this._place(b);
   }
   _place(b) {
     const x = this.X(b.p[0]), z = this.Z(b.p[1]), y = b.p[2];
-    for (const o of [b.ball, b.hit, b.halo]) o.position.set(x, y, z);
-    b.pool.position.set(x, 0.12, z);
+    for (const o of [b.fix, b.ball, b.hit, b.halo]) o.position.set(x, y, z);
+    b.pool.position.set(x, 0.13, z);
   }
 
   /* ---------- outside ---------- */
@@ -266,7 +360,7 @@ class Home3DCard extends HTMLElement {
         G.add(...(w >= dd
           ? [poly(pts, [[0, 1, 5], [0, 5, 4], [2, 3, 4], [2, 4, 5]], mat, along), poly(pts, [[1, 2, 5], [3, 0, 4]], mat, across)]
           : [poly(pts, [[1, 2, 4], [1, 4, 5], [3, 0, 5], [3, 5, 4]], mat, across), poly(pts, [[0, 1, 5], [2, 3, 4]], mat, along)]));
-        const cap = (p, q) => { const A = new THREE.Vector3(...p), B = new THREE.Vector3(...q), m = box(0.55, 0.22, A.distanceTo(B), 0, 0, 0, mat); m.position.copy(A).add(B).multiplyScalar(0.5); m.lookAt(B); G.add(m); };
+        const cap = (p, q) => { const A = new THREE.Vector3(...p), B = new THREE.Vector3(...q), m = box(0.8, 0.26, A.distanceTo(B) + 0.3, 0, 0, 0, M.ridge); m.position.copy(A).add(B).multiplyScalar(0.5); m.lookAt(B); G.add(m); };
         for (const [i, j] of w >= dd ? [[0, 4], [3, 4], [1, 5], [2, 5], [4, 5]] : [[0, 5], [1, 5], [2, 4], [3, 4], [4, 5]]) cap(pts[i], pts[j]);
       } else if (r.type === "shed") G.add(poly([[x0, y, z1], [x1, y, z1], [x1, top, z0], [x0, top, z0]], [[0, 1, 2], [0, 2, 3]], mat, along));
       if (r.type !== "gable" && !r.plain) for (const [w, dd, x, z] of [[x1 - x0, 0.3, (x0 + x1) / 2, z1], [x1 - x0, 0.3, (x0 + x1) / 2, z0], [0.3, z1 - z0, x0, (z0 + z1) / 2], [0.3, z1 - z0, x1, (z0 + z1) / 2]]) G.add(box(w, 0.7, dd, x, y - 0.3, z, M.trim));
@@ -292,6 +386,7 @@ class Home3DCard extends HTMLElement {
     for (let i = 0; i < p.count; i++) { let x = p.getX(i), z = p.getZ(i); const m = Math.max(Math.abs(x), Math.abs(z)) || 1, l = Math.hypot(x, z) || 1; x *= m / l; z *= m / l; p.setXYZ(i, x, this._ground(x + this._cx, z + this._cy), z); uv.setXY(i, x / 16, z / 16); }
     pg.computeVertexNormals(); G.add(new THREE.Mesh(pg, M.grass));
     for (const d of E.paths || []) { const [a, b, c, e] = d.r, pg2 = new THREE.PlaneGeometry(c - a, e - b, 10, 10); pg2.rotateX(-Math.PI / 2); const q = pg2.attributes.position; for (let i = 0; i < q.count; i++) { const x = q.getX(i) + (a + c) / 2, y = q.getZ(i) + (b + e) / 2; q.setXYZ(i, X(x), this._ground(x, y) + (d.up || 0.12), Z(y)); } pg2.computeVertexNormals(); G.add(new THREE.Mesh(pg2, M[d.m])); }
+    G.traverse((o) => { if (o.isMesh) { o.castShadow = o.geometry.type !== "PlaneGeometry"; o.receiveShadow = true; } });
   }
   _ground(x, y) {
     const t = this._house.exterior?.terrain; if (!t) return 0;
@@ -310,7 +405,7 @@ class Home3DCard extends HTMLElement {
     this._carGlow = new THREE.Mesh(new THREE.PlaneGeometry(26, 15), new THREE.MeshBasicMaterial({ map: this._glow, color: "#5fe3c8", blending: THREE.AdditiveBlending, transparent: true, opacity: 0, depthWrite: false }));
     this._carGlow.rotation.x = -Math.PI / 2; this._carGlow.position.y = 0.2; g.add(this._carGlow);
     g.position.set(this.X(c.at[0]), 0, this.Z(c.at[1])); g.rotation.y = c.turn || 0;
-    g.traverse((o) => { if (o.isMesh) { o.userData = { car: 1 }; this._pick.push(o); } });
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = o !== this._carGlow; o.receiveShadow = true; o.userData = { car: 1 }; this._pick.push(o); } });
     this._groups[c.floor].add(g); this._carG = g;
   }
 
@@ -328,7 +423,7 @@ class Home3DCard extends HTMLElement {
     if (sig === this._sig && this._ents === h.entities) return;
     this._sig = sig; this._ents = h.entities;
     for (const r of Object.values(this._rooms)) {
-      const ids = this._lightsIn(r.area); r.ids = ids; r.on = 0; r.bri = 0; r.col = new THREE.Color(0, 0, 0);
+      const ids = this._lightsIn(r.area); r.ids = ids; r.on = 0; r.bri = 0; r.lx = r.ly = r.lk = 0; r.col = new THREE.Color(0, 0, 0);
       const at = H.floors.find((f) => f.id === r.fid).lights || {};
       ids.forEach((id, i) => {
         if (this._bulbs[id] && this._bulbs[id].room !== r.id) this._forget(id);
@@ -336,19 +431,21 @@ class Home3DCard extends HTMLElement {
         const s = h.states[id], b = this._bulbs[id], on = s.state === "on", k = on ? (s.attributes.brightness ?? 255) / 255 : 0, c = this._color(s);
         b.on = on;
         b.ball.material.color.set(on ? "#fff" : s.state === "unavailable" ? "#4a3030" : "#77797d"); if (on) b.ball.material.color.copy(c).lerp(new THREE.Color("#fff"), 0.45);
-        b.halo.material.color.copy(c); b.halo.material.opacity = on ? 0.45 + 0.45 * k : 0; b.halo.scale.setScalar(3 + 4 * k);
-        b.pool.material.color.copy(c); b.pool.material.opacity = on ? 0.1 + 0.22 * k : 0; b.pool.scale.setScalar(9 + 8 * k);
+        b.halo.material.color.copy(c); b.halo.material.opacity = on ? 0.22 + 0.3 * k : 0; b.halo.scale.setScalar(b.kind === "can" ? 2 + 1.6 * k : 2.6 + 2.4 * k);
+        b.shade.emissive.copy(on ? c : new THREE.Color(0, 0, 0)); b.shade.emissiveIntensity = on ? 0.55 + 0.8 * k : 0;
+        b.pool.material.color.copy(c); b.pool.material.opacity = on && b.kind === "can" ? 0.08 + 0.16 * k : 0; b.pool.scale.setScalar(7 + 4 * k);
+        if (on) { r.lx = (r.lx || 0) + b.p[0] * k; r.ly = (r.ly || 0) + b.p[1] * k; r.lk = (r.lk || 0) + k; }
         if (on) { r.on++; r.bri += k; r.col.add(c); }
       });
       if (r.on) r.col.multiplyScalar(1 / r.on);
-      if (r.lamp) { r.lamp.color.copy(r.col); r.lamp.intensity = r.on ? 22 + 42 * Math.min(1, r.bri / Math.max(2, r.ids.length)) : 0; }
+      if (r.lamp) { if (r.lk > 0.01) r.lamp.position.set(lerp(this.X(r.lx / r.lk), r.c.x, 0.25), 4.7, lerp(this.Z(r.ly / r.lk), r.c.z, 0.25)); r.lamp.visible = r.on > 0; r.lamp.color.copy(r.col); r.lamp.intensity = r.on ? 14 + 26 * Math.min(1, r.bri / Math.max(2, r.ids.length)) : 0; }
     }
     for (const p of this._panes) { const r = this._rooms[p.room]; p.pane.emissiveIntensity = r?.on ? 1.5 : 0; if (r?.on) p.pane.emissive.copy(r.col).lerp(new THREE.Color("#ffcf8a"), 0.35); }
     for (const t of this._screens || []) { const s = h.states[t.entity]?.state, on = s && !["off", "unavailable", "standby", "unknown"].includes(s); t.m.material.emissiveIntensity = on ? 1.3 : 0; }
     this._motion = Object.values(h.states).filter((s) => s.entity_id.startsWith("binary_sensor.") && s.attributes.device_class === "motion" && s.state === "on");
-    this._carSync(); this._light(); this._chrome(); this._sheet(); this._dirty = 2;
+    this._carSync(); this._light(); this._chrome(); this._sheet(); this._r.shadowMap.needsUpdate = true; this._dirty = 2;
   }
-  _forget(id) { const b = this._bulbs[id]; for (const o of [b.ball, b.hit, b.halo, b.pool]) o.removeFromParent(); this._pick = this._pick.filter((o) => o !== b.hit); delete this._bulbs[id]; }
+  _forget(id) { const b = this._bulbs[id]; for (const o of [b.fix, b.ball, b.hit, b.halo, b.pool]) o.removeFromParent(); this._pick = this._pick.filter((o) => o !== b.hit); delete this._bulbs[id]; }
   _kia(domain, key) { const e = Object.values(this._hass.entities).find((x) => x.platform === "kia_uvo" && x.translation_key === key && x.entity_id.startsWith(domain + ".")); return e && this._hass.states[e.entity_id]; }
   _carSync() {
     if (!this._carG) return;
@@ -365,10 +462,14 @@ class Home3DCard extends HTMLElement {
     const face = ((this._house.facing ?? 180) * Math.PI) / 180, a = az - face;
     this._sun.position.set(-Math.sin(a) * 90, Math.max(14, Math.sin((el * Math.PI) / 180) * 110), Math.cos(a) * 90 + 20);
     this._sun.color.set("#8fa8d8").lerp(new THREE.Color("#fff4e2"), day).lerp(new THREE.Color("#ff9a55"), gold); this._sun.intensity = inside ? 0.7 + 0.55 * day : 0.9 + 1.9 * day;
-    if (inside) { this._sun.position.set(-35, 95, 45); this._sun.color.set("#dfe6f2"); this._sun.intensity = 1 + 0.5 * day; }
-    this._hemi.intensity = inside ? 1.05 + 0.15 * day : 1.5 + 0.1 * day; this._hemi.color.set(inside ? "#a9b6cc" : "#6f86ad").lerp(new THREE.Color("#eaf3ff"), day);
+    if (inside) { this._sun.position.set(-46, 88, 40); this._sun.color.set("#dbe4f5").lerp(new THREE.Color("#fff3e0"), day); this._sun.intensity = 0.8 + 0.5 * day; }
+    const cam = this._sun.shadow.camera, R = inside ? 46 : 78; if (cam.right !== R) { cam.left = cam.bottom = -R; cam.right = cam.top = R; cam.near = 1; cam.far = 260; cam.updateProjectionMatrix(); }
+    this._sun.castShadow = this._view !== "all"; this._sun.shadow.intensity = inside ? 0.75 : 0.35 + 0.6 * day;
+    for (const r of Object.values(this._rooms)) if (r.lamp) r.lamp.castShadow = this._view === r.fid;
+    this._scene.environmentIntensity = inside ? 0.3 + 0.08 * day : 0.12 + 0.3 * day;
+    this._hemi.intensity = inside ? 0.45 + 0.1 * day : 1.15 - 0.35 * day; this._hemi.color.set(inside ? "#a9b6cc" : "#6f86ad").lerp(new THREE.Color("#eaf3ff"), day);
     const sky = new THREE.Color("#1b2740").lerp(new THREE.Color("#9cc3e6"), day).lerp(new THREE.Color("#c98a6b"), gold * 0.55);
-    this._scene.background = inside ? new THREE.Color("#14171c") : sky; this._scene.fog = inside ? null : new THREE.Fog(sky, 200, 420);
+    this._scene.background = inside ? new THREE.Color("#14171c") : sky; this._scene.fog = inside ? null : new THREE.Fog(sky, 200 * (this._fk || 1), 420 * (this._fk || 1));
   }
   _chrome() {
     const h = this._hass, chips = [];
@@ -428,13 +529,16 @@ class Home3DCard extends HTMLElement {
     const v = this._view, out = v === "outside", floors = [...this._house.floors].sort((a, b) => a.level - b.level);
     this._out.visible = out;
     floors.forEach((f, i) => { const g = this._groups[f.id]; g.visible = v === "all" || v === f.id; g.userData.to = v === "all" ? (i - (floors.length - 1) / 2) * LV.gap : 0; g.position.y = now || v !== "all" ? g.userData.to : 0; });
+    this._r.shadowMap.needsUpdate = true;
+    for (const g of Object.values(this._groups)) g.traverse((o) => { if (o.userData.well) o.visible = v !== "all"; });
     this._go(v, now); this._tabs(); this._labelSet();
     if (this._hass) { this._light(); this._chrome(); this._sheet(); }
     this._dirty = 2;
   }
   _go(v, now) {
     if (!this._cam) return;
-    const c = this._house.views?.[v] || {}, a = this._cam.aspect || 1, k = a < 1.15 ? Math.min(2, 1.15 / a) : 1;
+    const c = this._house.views?.[v] || {}, a = this._cam.aspect || 1, k = a < 1.45 ? Math.min(3, 1.45 / a) : 1;
+    if (this._scene.fog) { this._scene.fog.near = 200 * k; this._scene.fog.far = 420 * k; } this._fk = k;
     const at = new THREE.Vector3(...(c.look || [0, 0, 0])), from = new THREE.Vector3(...(c.from || [10, 62, 52]));
     from.sub(at).multiplyScalar(k).add(at);
     if (now) { this._cam.position.copy(from); this._ctl.target.copy(at); this._ctl.update(); this._fly = null; }
@@ -482,7 +586,7 @@ class Home3DCard extends HTMLElement {
     for (const [id, el] of rooms) {
       const r = this._rooms[id]; v.copy(r.c); v.y += this._groups[r.fid].position.y; v.project(this._cam);
       const x = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h, W = el._w ||= el.offsetWidth;
-      const clash = used.some((u) => Math.abs(u[0] - x) < (u[2] + W) / 2 + 4 && Math.abs(u[1] - y) < 28);
+      const clash = used.some((u) => Math.abs(u[0] - x) < (u[2] + W) / 2 + 4 && Math.abs(u[1] - y) < 34);
       el.style.opacity = clash || v.z > 1 ? 0 : 1; if (!clash) used.push([x, y, W]);
       el.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`; el.classList.toggle("on", !!r.on);
     }
@@ -496,7 +600,7 @@ class Home3DCard extends HTMLElement {
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       if (!this._scene || document.hidden) return;
       if (this._fly) { const f = this._fly; f.t = still ? 1 : Math.min(1, f.t + dt / 1.1); const k = smooth(f.t); this._cam.position.lerpVectors(f.p0, f.p1, k); this._ctl.target.lerpVectors(f.a0, f.a1, k); if (f.t >= 1) this._fly = null; this._dirty = 2; }
-      for (const g of Object.values(this._groups)) if (Math.abs(g.position.y - g.userData.to) > 0.02) { g.position.y = still ? g.userData.to : lerp(g.position.y, g.userData.to, 1 - Math.exp(-dt * 6)); this._dirty = 2; }
+      for (const g of Object.values(this._groups)) if (Math.abs(g.position.y - g.userData.to) > 0.02) { g.position.y = still ? g.userData.to : lerp(g.position.y, g.userData.to, 1 - Math.exp(-dt * 6)); this._r.shadowMap.needsUpdate = true; this._dirty = 2; }
       if (this._charging && this._carG?.visible && !still) { this._carGlow.material.opacity = 0.35 + 0.25 * Math.sin(now / 500); this._dirty = Math.max(this._dirty, 1); } else if (this._carGlow) this._carGlow.material.opacity = this._charging ? 0.5 : 0;
       this._ctl.update();
       if (this._dirty > 0) { this._dirty--; this._r.render(this._scene, this._cam); this._drawLabels(); }
