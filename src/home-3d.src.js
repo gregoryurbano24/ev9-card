@@ -98,7 +98,7 @@ function makeMaterials(colors) {
     c, brick: M(brick), siding: M(siding), roof: M(roof, { side: THREE.DoubleSide }), wood: M(wood, { roughness: 0.42 }), vinyl: M(vinyl, { roughness: 0.55 }), carpet: M(carpet, { roughness: 1, bumpMap: carpet, bumpScale: 1.2 }), trellis: M(trellis, { roughness: 1 }), tile: M(tile, { roughness: 0.4 }), grass: M(grass),
     trim: flat(c.trim), metal: flat(c.metal, { metalness: 0.3, roughness: 0.6, side: THREE.DoubleSide }), drive: flat(c.drive), door: flat(c.door), shutter: flat(c.shutter),
     concrete: flat(c.concrete), garage: flat(c.garage), deck: flat(c.deck), mulch: flat(c.mulch),
-    wall: flat("#e4e1da"), cap: flat("#3d4046", { roughness: 0.6 }), ridge: flat(shade(c.roof, 0.86)), white: flat("#f4f2ec", { roughness: 0.55 }), shrub: flat("#33552f"), leaf: flat("#6f9950"), trunk: flat("#6b5846"), step: flat("#b9b2a8"),
+    wall: flat("#e4e1da"), cap: flat("#3d4046", { roughness: 0.6 }), ridge: flat(shade(c.roof, 0.86)), white: flat("#f4f2ec", { roughness: 0.55 }), shrub: flat("#33552f"), leaf: flat("#5f8a45"), leaf2: flat("#4f7a3d"), leaf3: flat("#6f9650"), iron: flat("#1b1c1e", { roughness: 0.5 }), trunk: flat("#6b5846"), step: flat("#b9b2a8"),
   };
 }
 
@@ -205,7 +205,7 @@ class Home3DCard extends HTMLElement {
     this._ro?.disconnect(); this._ctl?.dispose();
     this._scene?.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material].flat()) { m?.map?.dispose(); m?.dispose?.(); } });
     if (this._r) { this._r.dispose(); this._r.forceContextLoss(); this._r.domElement.remove(); }
-    this._env?.dispose(); this._screens = null;
+    this._env?.dispose(); this._screens = null; this._ext = this._sky = null;
     this._r = this._scene = this._ctl = this._env = null;
   }
   X(x) { return x - this._cx; } Z(y) { return y - this._cy; }
@@ -380,13 +380,92 @@ class Home3DCard extends HTMLElement {
     }
     for (const b of E.boxes || []) G.add(box(b[2] - b[0], b[5] - b[4], b[3] - b[1], X((b[0] + b[2]) / 2), (b[4] + b[5]) / 2, Z((b[1] + b[3]) / 2), M[b[6]]));
     for (const s of E.shrubs || []) { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(s[2], 1), s[3] ? new THREE.MeshStandardMaterial({ color: s[3], roughness: 1 }) : M.shrub); m.position.set(X(s[0]), this._ground(s[0], s[1]) + s[2] * 0.6, Z(s[1])); m.scale.y = 0.85; G.add(m); }
-    for (const t of E.trees || []) { const y = this._ground(t[0], t[1]); G.add(box(0.8, t[2], 0.8, X(t[0]), y + t[2] / 2, Z(t[1]), M.trunk)); for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(t[2] * (0.34 - i * 0.03), 1), M.leaf); m.position.set(X(t[0]) + (rnd() - 0.5) * t[2] * 0.35, y + t[2] * (0.75 + i * 0.13), Z(t[1]) + (rnd() - 0.5) * t[2] * 0.35); G.add(m); } }
-    const n = 70, S = 230, g = new THREE.CircleGeometry(S / 2, 72, 0, Math.PI * 2), pg = new THREE.PlaneGeometry(S, S, n, n); g.dispose(); pg.rotateX(-Math.PI / 2);
+    const K = this._kit; K.at(0, 0, 0);
+    for (const t of E.trees || []) {
+      const x = X(t[0]), z = Z(t[1]), y = this._ground(t[0], t[1]), H = t[2], tone = [M.leaf, M.leaf2, M.leaf3][Math.floor(rnd() * 3)];
+      K.put(new THREE.CylinderGeometry(H * 0.012, H * 0.026, H * 0.7, 7), M.trunk, x, y + H * 0.35, z);
+      for (let i = 0; i < 11; i++) { const r = H * (0.13 + rnd() * 0.1), a = rnd() * 6.28, q = rnd(), g = new THREE.IcosahedronGeometry(r, 2), p = g.attributes.position; for (let v = 0; v < p.count; v++) { const n = 1 + 0.16 * Math.sin(p.getX(v) * 2.3 / r + a) * Math.cos(p.getZ(v) * 2.9 / r) + 0.1 * Math.sin(p.getY(v) * 5 / r + a * 2); p.setXYZ(v, p.getX(v) * n, p.getY(v) * n * 0.85, p.getZ(v) * n); } K.put(g, tone, x + Math.cos(a) * H * 0.19 * (1.15 - q), y + H * (0.42 + q * 0.45), z + Math.sin(a) * H * 0.19 * (1.15 - q)); }
+    }
+    for (const [a, b, c, d, za, zb] of E.rails || []) { // slim black porch rail
+      const L = Math.hypot(c - a, d - b), n = Math.max(2, Math.round(L / 0.36)), ry = Math.atan2(-(d - b), c - a), tilt = Math.atan2(zb - za, L);
+      for (const y of [3, 0.35]) { const g = new THREE.BoxGeometry(Math.hypot(L, zb - za), 0.12, 0.12); g.rotateZ(tilt); g.rotateY(ry); K.put(g, M.iron, X((a + c) / 2), (za + zb) / 2 + y, Z((b + d) / 2)); }
+      for (let i = 0; i <= n; i++) { const t = i / n; K.put(new THREE.BoxGeometry(0.06, 3, 0.06), M.iron, X(lerp(a, c, t)), lerp(za, zb, t) + 1.5, Z(lerp(b, d, t))); }
+    }
+    K.flush(G);
+    const n = 120, S = 460, g = new THREE.CircleGeometry(S / 2, 72, 0, Math.PI * 2), pg = new THREE.PlaneGeometry(S, S, n, n); g.dispose(); pg.rotateX(-Math.PI / 2);
     const p = pg.attributes.position, uv = pg.attributes.uv;
     for (let i = 0; i < p.count; i++) { let x = p.getX(i), z = p.getZ(i); const m = Math.max(Math.abs(x), Math.abs(z)) || 1, l = Math.hypot(x, z) || 1; x *= m / l; z *= m / l; p.setXYZ(i, x, this._ground(x + this._cx, z + this._cy), z); uv.setXY(i, x / 16, z / 16); }
     pg.computeVertexNormals(); G.add(new THREE.Mesh(pg, M.grass));
     for (const d of E.paths || []) { const [a, b, c, e] = d.r, pg2 = new THREE.PlaneGeometry(c - a, e - b, 10, 10); pg2.rotateX(-Math.PI / 2); const q = pg2.attributes.position; for (let i = 0; i < q.count; i++) { const x = q.getX(i) + (a + c) / 2, y = q.getZ(i) + (b + e) / 2; q.setXYZ(i, X(x), this._ground(x, y) + (d.up || 0.12), Z(y)); } pg2.computeVertexNormals(); G.add(new THREE.Mesh(pg2, M[d.m])); }
     G.traverse((o) => { if (o.isMesh) { o.castShadow = o.geometry.type !== "PlaneGeometry"; o.receiveShadow = true; } });
+    this._skyBuild(G); this._lighting(E.lighting, G);
+  }
+  /* sky: gradient, stars and a moon in its real phase */
+  _skyBuild(G) {
+    const g = new THREE.Group(), u = { top: { value: new THREE.Color() }, low: { value: new THREE.Color() } };
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 20), new THREE.ShaderMaterial({ uniforms: u, side: THREE.BackSide, depthWrite: false, depthTest: false, vertexShader: "varying float h;void main(){h=normalize(position).y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}", fragmentShader: "uniform vec3 top,low;varying float h;void main(){gl_FragColor=vec4(mix(low,top,pow(clamp(h*1.7,0.,1.),.62)),1.);\n#include <colorspace_fragment>\n}" }));
+    dome.renderOrder = -10; dome.frustumCulled = false; g.add(dome);
+    const p = []; for (let i = 0; i < 520; i++) { const a = rnd() * 6.283, y = 0.06 + rnd() * 0.94, r = Math.sqrt(1 - y * y); p.push(Math.cos(a) * r * 480, y * 480, Math.sin(a) * r * 480); }
+    const sg = new THREE.BufferGeometry(); sg.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+    const stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: "#dfe8ff", size: 1.7, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false })); stars.renderOrder = -9; stars.frustumCulled = false; g.add(stars);
+    const ph = (((Date.now() / 864e5 - 10962.76) / 29.530588) % 1 + 1) % 1; // 0 new, 0.5 full
+    const tex = canvasTex(128, 128, (c) => { const im = c.createImageData(128, 128), a = ph * 6.28318; for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) { const nx = (x - 63.5) / 60, ny = (y - 63.5) / 60, q = nx * nx + ny * ny, i = (y * 128 + x) * 4; if (q > 1) continue; const nz = Math.sqrt(1 - q), l = Math.max(0, nx * Math.sin(a) - nz * Math.cos(a)), v = Math.min(1, 0.1 + 1.5 * l) * (0.96 + 0.04 * Math.sin(nx * 5) * Math.cos(ny * 4)); im.data.set([250 * v, 246 * v, 232 * v, 255 * Math.min(1, (1 - q) * 18)], i); } c.putImageData(im, 0, 0); }, 1);
+    const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false })), glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this._glow, color: "#9fb6e6", transparent: true, opacity: 0, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+    for (const [o, sc] of [[glow, 95], [moon, 15]]) { o.position.set(296, 136, -352); o.scale.setScalar(sc); o.renderOrder = -8; g.add(o); }
+    dome.onBeforeRender = (r, sc, cam) => { g.position.copy(cam.position); g.updateMatrixWorld(); };
+    this._sky = { u, stars, moon, glow, full: 1 - Math.abs(ph - 0.5) * 2, g }; G.add(g);
+  }
+  /* outside lights: roof floods, bed spots, seasonal strings. On from sunset to sunrise. */
+  _lighting(L, G) {
+    this._ext = null; if (!L) return;
+    const X = (x) => this.X(x), Z = (y) => this.Z(y), K = this._kit, M = this._mats, col = L.color || "#ffa24a", E = { k: 0, to: 0, lamps: [], halos: [], lens: new THREE.MeshBasicMaterial({ color: "#4a4540", toneMapped: false }), seasons: [] };
+    const halo = (x, y, z, s, o, c = col) => { const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: this._glow, color: c, blending: THREE.AdditiveBlending, transparent: true, opacity: 0, depthWrite: false })); h.position.set(x, y, z); h.scale.setScalar(s); G.add(h); E.halos.push([h, o]); };
+    K.at(0, 0, 0);
+    for (const [x, y, z, ax, ay, az, k = 1, fill] of L.floods || []) {
+      const l = new THREE.SpotLight(col, 0, 44, 1.25, 0.9, 1.15); l.position.set(X(x), z + 0.35, Z(y)); l.target.position.set(X(ax), az, Z(ay)); G.add(l, l.target); E.lamps.push([l, 125 * k]);
+      if (fill) continue;
+      K.box(0.5, 0.3, 0.35, X(x), z, Z(y), M.iron, 0.05); K.put(new THREE.CircleGeometry(0.2, 14), E.lens, X(x), z + 0.32, Z(y), -Math.PI / 2); halo(X(x), z + 0.7, Z(y) - 0.2, 3.4 * Math.sqrt(k), 0.8);
+    }
+    for (const [x, y, k = 1] of L.spots || []) {
+      const g = this._ground(x, y), l = new THREE.PointLight(col, 0, 17, 1.35); l.position.set(X(x), g + 1.6, Z(y) - 0.35); G.add(l); E.lamps.push([l, 24 * k]);
+      K.cyl(0.05, 0.05, 0.8, X(x), g, Z(y), M.iron, 6); K.ball(0.17, X(x), g + 0.95, Z(y), E.lens, 1.2, 10); K.cyl(0.24, 0.2, 0.08, X(x), g + 1.14, Z(y), M.iron, 12); halo(X(x), g + 1, Z(y) + 0.1, 2.6, 0.75);
+    }
+    if (L.porch) { const [x, y, z, k = 1] = L.porch, l = new THREE.PointLight(L.porchColor || col, 0, 30, 1.2); l.position.set(X(x), z, Z(y)); G.add(l); E.lamps.push([l, 13 * k]); E.porch = l; E.porchBase = new THREE.Color(L.porchColor || col); }
+    K.flush(G);
+    for (const s of L.seasons || []) {
+      const g = new THREE.Group(), pts = []; g.visible = false;
+      for (const w of s.wreaths || []) { const [x, y, z, r] = w; K.at(X(x), z, Z(y)); for (let i = 0; i < 26; i++) { const a = (i / 26) * 6.283, q = new THREE.IcosahedronGeometry(r * 0.26, 0); K.put(q, i % 2 ? "#2f5a33" : "#24482a", Math.cos(a) * r, Math.sin(a) * r, 0, a, a); } K.box(r * 0.5, r * 0.34, 0.14, 0, -r * 1.12, 0.14, "#b3202a", 0.05); for (let i = 0; i < 9; i++) { const a = (i / 9) * 6.283; pts.push([X(x) + Math.cos(a) * r, z + Math.sin(a) * r, Z(y) + r * 0.26, "#ffe2a8"]); } }
+      K.flush(g);
+      const cs = s.colors || ["#ffd9a0"]; let n = 0;
+      for (const line of s.strings || []) for (let i = 0; i + 5 < line.length; i += 3) { const a = line.slice(i, i + 3), b = line.slice(i + 3, i + 6), d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), c = Math.max(1, Math.round(d / (s.gap || 0.5))); for (let q = 0; q < c; q++) { const t = q / c; pts.push([X(lerp(a[0], b[0], t)), lerp(a[2], b[2], t) - Math.sin(t * Math.PI * Math.max(1, Math.round(d / 4))) ** 2 * 0.12, Z(lerp(a[1], b[1], t)), cs[n++ % cs.length]]); } }
+      if (pts.length) { const im = new THREE.InstancedMesh(new THREE.SphereGeometry(0.085, 6, 5), new THREE.MeshBasicMaterial({ toneMapped: false }), pts.length), m = new THREE.Matrix4(); pts.forEach((p, i) => im.setMatrixAt(i, m.makeTranslation(p[0], p[1], p[2]))); im.frustumCulled = false; g.add(im);
+        const pg = new THREE.BufferGeometry(); pg.setAttribute("position", new THREE.Float32BufferAttribute(pts.flatMap((p) => p.slice(0, 3)), 3)); pg.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(pts.length * 3), 3));
+        const gl = new THREE.Points(pg, new THREE.PointsMaterial({ map: this._glow, size: 1.15, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.85 })); gl.frustumCulled = false; g.add(gl);
+        E.seasons.push({ s, g, im, gl, cols: pts.map((p) => new THREE.Color(p[3])) }); } else E.seasons.push({ s, g });
+      G.add(g);
+    }
+    this._ext = E; this._extSet(0);
+  }
+  _extSet(k, t = 0) {
+    const E = this._ext; if (!E) return; E.k = k; const e = k * k * (3 - 2 * k);
+    for (const [l, m] of E.lamps) { l.intensity = m * e; l.visible = e > 0.001; } for (const [h, o] of E.halos) h.material.opacity = o * e;
+    E.lens.color.set("#4a4540").lerp(new THREE.Color("#ffe3b8"), e);
+    const c = new THREE.Color(), off = new THREE.Color("#3a3a3a");
+    for (const q of E.seasons) if (q.g.visible && q.im) { const a = q.gl.geometry.attributes.color; q.cols.forEach((b, i) => { const w = e * (0.72 + 0.28 * Math.sin(t * 1.6 + i * 2.1)); q.im.setColorAt(i, c.copy(off).lerp(b, e).multiplyScalar(e > 0.5 ? 0.75 + 0.5 * w : 1)); a.setXYZ(i, b.r * w, b.g * w, b.b * w); }); q.im.instanceColor.needsUpdate = true; a.needsUpdate = true; }
+    this._dirty = Math.max(this._dirty || 0, 2);
+  }
+  /* what time of day the outside view shows: the real sun, or a preview */
+  _sunNow() {
+    const s = this._hass?.states["sun.sun"], real = { el: s?.attributes?.elevation ?? 30, az: s?.attributes?.azimuth ?? 180, down: s ? (s.state === "below_horizon" || (s.state !== "above_horizon" && (s.attributes?.elevation ?? 30) < -0.83)) : false };
+    return this._peek === "night" ? { el: -20, az: 250, down: true } : this._peek === "day" ? { el: 38, az: 200, down: false } : real;
+  }
+  _extSync() {
+    const E = this._ext; if (!E) return;
+    const id = this._house.exterior.lighting.entity, now = new Date(), md = String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
+    E.to = (id && !this._peek && this._hass?.states[id] ? this._hass.states[id].state === "on" : this._sunNow().down) ? 1 : 0;
+    let tint = null; for (const q of E.seasons) { const { from, to } = q.s, on = from <= to ? md >= from && md <= to : md >= from || md <= to; if (q.g.visible !== on) { q.g.visible = on; E.k = -1; } if (on && q.s.porch) tint = q.s.porch; }
+    if (E.porch) E.porch.color.copy(tint ? new THREE.Color(tint) : E.porchBase);
+    if (E.k < 0 || this._view !== "outside" || !E.ready) { E.ready = 1; this._extSet(E.to); }
   }
   _ground(x, y) {
     const t = this._house.exterior?.terrain; if (!t) return 0;
@@ -455,21 +534,22 @@ class Home3DCard extends HTMLElement {
     this._lampF.emissiveIntensity = this._kia("lock", "door_lock")?.state === "unlocked" ? 3 : 0.3;
   }
   _light() {
-    const sun = this._hass.states["sun.sun"], el = sun?.attributes?.elevation ?? 30, az = ((sun?.attributes?.azimuth ?? 180) * Math.PI) / 180;
-    const day = smooth((el + 6) / 16), gold = Math.exp(-(((el - 1) / 7) ** 2));
+    const now = this._sunNow(), el = now.el, az = (now.az * Math.PI) / 180; this._extSync();
+    const day = smooth((el + 6) / 16), gold = Math.exp(-(((el - 1) / (el < 1 ? 4.5 : 7)) ** 2));
     const inside = this._view !== "outside";
     // The front of the house faces +z. "facing" is the compass direction of the front.
     const face = ((this._house.facing ?? 180) * Math.PI) / 180, a = az - face;
     this._sun.position.set(-Math.sin(a) * 90, Math.max(14, Math.sin((el * Math.PI) / 180) * 110), Math.cos(a) * 90 + 20);
-    this._sun.color.set("#8fa8d8").lerp(new THREE.Color("#fff4e2"), day).lerp(new THREE.Color("#ff9a55"), gold); this._sun.intensity = inside ? 0.7 + 0.55 * day : 0.9 + 1.9 * day;
+    this._sun.color.set("#8fa8d8").lerp(new THREE.Color("#fff4e2"), day).lerp(new THREE.Color("#ff9a55"), gold); this._sun.intensity = inside ? 0.7 + 0.55 * day : 0.42 + 2.4 * day;
     if (inside) { this._sun.position.set(-46, 88, 40); this._sun.color.set("#dbe4f5").lerp(new THREE.Color("#fff3e0"), day); this._sun.intensity = 0.8 + 0.5 * day; }
     const cam = this._sun.shadow.camera, R = inside ? 46 : 78; if (cam.right !== R) { cam.left = cam.bottom = -R; cam.right = cam.top = R; cam.near = 1; cam.far = 260; cam.updateProjectionMatrix(); }
     this._sun.castShadow = this._view !== "all"; this._sun.shadow.intensity = inside ? 0.75 : 0.35 + 0.6 * day;
     for (const r of Object.values(this._rooms)) if (r.lamp) r.lamp.castShadow = this._view === r.fid;
-    this._scene.environmentIntensity = inside ? 0.3 + 0.08 * day : 0.12 + 0.3 * day;
-    this._hemi.intensity = inside ? 0.45 + 0.1 * day : 1.15 - 0.35 * day; this._hemi.color.set(inside ? "#a9b6cc" : "#6f86ad").lerp(new THREE.Color("#eaf3ff"), day);
-    const sky = new THREE.Color("#1b2740").lerp(new THREE.Color("#9cc3e6"), day).lerp(new THREE.Color("#c98a6b"), gold * 0.55);
-    this._scene.background = inside ? new THREE.Color("#14171c") : sky; this._scene.fog = inside ? null : new THREE.Fog(sky, 200 * (this._fk || 1), 420 * (this._fk || 1));
+    this._scene.environmentIntensity = inside ? 0.3 + 0.08 * day : 0.05 + 0.36 * day;
+    this._hemi.intensity = inside ? 0.45 + 0.1 * day : 0.34 + 0.5 * day; this._hemi.color.set(inside ? "#a9b6cc" : "#6f86ad").lerp(new THREE.Color("#eaf3ff"), day);
+    const low = new THREE.Color("#1d2f5c").lerp(new THREE.Color("#c4dcef"), day).lerp(new THREE.Color("#f3a56c"), gold * 0.7), top = new THREE.Color("#050b1f").lerp(new THREE.Color("#5d9bd8"), day).lerp(new THREE.Color("#46608f"), gold * 0.5);
+    const k = this._fk || 1; this._scene.background = inside ? new THREE.Color("#14171c") : low; this._scene.fog = inside ? null : new THREE.Fog(low.clone().multiplyScalar(lerp(0.3, 1, day)), 150 * k, 390 * k);
+    if (this._sky) { this._sky.u.top.value.copy(top); this._sky.u.low.value.copy(low); const n = smooth((-el - 3) / 9); this._sky.stars.material.opacity = 0.9 * n; this._sky.moon.material.opacity = smooth((4 - el) / 8); this._sky.glow.material.opacity = 0.5 * n * this._sky.full; }
   }
   _chrome() {
     const h = this._hass, chips = [];
@@ -480,6 +560,7 @@ class Home3DCard extends HTMLElement {
     const ids = this._viewLights(), on = ids.filter((id) => h.states[id]?.state === "on").length;
     this._html(".left", this._edit ? `<button class="quiet">Drag each light to its spot</button>` : on ? `<button class="quiet" data-a="alloff">${on} light${on > 1 ? "s" : ""} on. Turn off</button>` : `<button class="quiet" disabled>All lights off</button>`);
     const canEdit = h.user?.is_admin && !["outside", "all"].includes(this._view);
+    if (this._view === "outside" && this._ext) { this._html(".right", `<button class="quiet" data-a="peek">${this._peek ? "Back to live" : this._sunNow().down ? "See by day" : "See at night"}</button>`); return; }
     this._html(".right", canEdit ? `<button class="quiet" data-a="edit">${this._edit ? "Done" : "Move lights"}</button>` : "");
   }
   _html(sel, html) { const el = this._q(sel); if (el && el._h !== html) { el._h = html; el.innerHTML = html; } }
@@ -510,7 +591,7 @@ class Home3DCard extends HTMLElement {
   }
   _act(a, v) {
     const r = this._rooms[this._sel];
-    if (a === "view") { this._view = v; this._sel = null; this._edit = false; this._applyView(); }
+    if (a === "view") { this._view = v; this._peek = null; this._sel = null; this._edit = false; this._applyView(); }
     else if (a === "close") { this._sel = null; this._sheet(); }
     else if (a === "room") this._call(r.on ? "turn_off" : "turn_on", r.ids);
     else if (a === "lamp") this._call("toggle", [v]);
@@ -518,7 +599,8 @@ class Home3DCard extends HTMLElement {
       const kelvin = { warm: 2200, soft: 2900, bright: 4800 }[v], rgb = { red: [255, 40, 30], blue: [30, 90, 255], purple: [160, 50, 255], green: [40, 220, 100] }[v];
       const can = (id, k) => (this._hass.states[id].attributes.supported_color_modes || []).some((m) => (k ? m === "color_temp" : ["xy", "hs", "rgb", "rgbw", "rgbww"].includes(m)));
       const ids = r.ids.filter((id) => can(id, !!kelvin)); if (ids.length) this._call("turn_on", ids, kelvin ? { color_temp_kelvin: kelvin } : { rgb_color: rgb });
-    } else if (a === "alloff") this._call("turn_off", this._viewLights().filter((id) => this._hass.states[id].state === "on"));
+    } else if (a === "peek") { this._peek = this._peek ? null : this._sunNow().down ? "day" : "night"; this._light(); this._chrome(); this._r.shadowMap.needsUpdate = true; this._dirty = 2; }
+    else if (a === "alloff") this._call("turn_off", this._viewLights().filter((id) => this._hass.states[id].state === "on"));
     else if (a === "car") { history.pushState(null, "", this._config.car_path); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }
     else if (a === "more") this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: v } }));
     else if (a === "edit") { this._edit = !this._edit; this._sel = null; this._sheet(); this._chrome(); this._dirty = 2; }
@@ -527,7 +609,7 @@ class Home3DCard extends HTMLElement {
   /* ---------- camera and picking ---------- */
   _applyView(now) {
     const v = this._view, out = v === "outside", floors = [...this._house.floors].sort((a, b) => a.level - b.level);
-    this._out.visible = out;
+    this._out.visible = out; if (this._ctl) this._ctl.maxPolarAngle = out ? 1.6 : 1.45;
     floors.forEach((f, i) => { const g = this._groups[f.id]; g.visible = v === "all" || v === f.id; g.userData.to = v === "all" ? (i - (floors.length - 1) / 2) * LV.gap : 0; g.position.y = now || v !== "all" ? g.userData.to : 0; });
     this._r.shadowMap.needsUpdate = true;
     for (const g of Object.values(this._groups)) g.traverse((o) => { if (o.userData.well) o.visible = v !== "all"; });
@@ -538,7 +620,7 @@ class Home3DCard extends HTMLElement {
   _go(v, now) {
     if (!this._cam) return;
     const c = this._house.views?.[v] || {}, a = this._cam.aspect || 1, k = a < 1.45 ? Math.min(3, 1.45 / a) : 1;
-    if (this._scene.fog) { this._scene.fog.near = 200 * k; this._scene.fog.far = 420 * k; } this._fk = k;
+    if (this._scene.fog) { this._scene.fog.near = 150 * k; this._scene.fog.far = 390 * k; } this._fk = k;
     const at = new THREE.Vector3(...(c.look || [0, 0, 0])), from = new THREE.Vector3(...(c.from || [10, 62, 52]));
     from.sub(at).multiplyScalar(k).add(at);
     if (now) { this._cam.position.copy(from); this._ctl.target.copy(at); this._ctl.update(); this._fly = null; }
@@ -602,7 +684,8 @@ class Home3DCard extends HTMLElement {
       if (this._fly) { const f = this._fly; f.t = still ? 1 : Math.min(1, f.t + dt / 1.1); const k = smooth(f.t); this._cam.position.lerpVectors(f.p0, f.p1, k); this._ctl.target.lerpVectors(f.a0, f.a1, k); if (f.t >= 1) this._fly = null; this._dirty = 2; }
       for (const g of Object.values(this._groups)) if (Math.abs(g.position.y - g.userData.to) > 0.02) { g.position.y = still ? g.userData.to : lerp(g.position.y, g.userData.to, 1 - Math.exp(-dt * 6)); this._r.shadowMap.needsUpdate = true; this._dirty = 2; }
       if (this._charging && this._carG?.visible && !still) { this._carGlow.material.opacity = 0.35 + 0.25 * Math.sin(now / 500); this._dirty = Math.max(this._dirty, 1); } else if (this._carGlow) this._carGlow.material.opacity = this._charging ? 0.5 : 0;
-      this._ctl.update();
+      const E = this._ext; if (E && this._view === "outside") { if (E.k !== E.to) this._extSet(still ? E.to : E.to > E.k ? Math.min(1, E.k + dt / 2.2) : Math.max(0, E.k - dt / 2.2), now / 1000); else if (E.k === 1 && !still && now - (E.tw || 0) > 220 && E.seasons.some((q) => q.g.visible && q.im)) { E.tw = now; this._extSet(1, now / 1000); } }
+      this._ctl.update(); if (this._view === "outside" && this._cam.position.y < 4) this._cam.position.y = 4;
       if (this._dirty > 0) { this._dirty--; this._r.render(this._scene, this._cam); this._drawLabels(); }
     };
     this._raf = requestAnimationFrame(tick);
