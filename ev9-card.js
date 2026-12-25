@@ -1,6 +1,6 @@
 /* EV9 Card for Home Assistant. No other plugins needed.
  * Reads the vehicle from the "Kia Uvo / Hyundai Bluelink" (kia_uvo) integration. */
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 const PLATFORM = "kia_uvo";
 const CONFIRM_MS = 5000;        // unlock must be tapped twice within this time
 const LIMIT_SEND_DELAY = 1500;  // several taps on a limit become one command
@@ -23,6 +23,8 @@ const PARTS = {
   limitAc: ["number", "ev_charge_limits_ac"],
   limitDc: ["number", "ev_charge_limits_dc"],
   refresh: ["button", "force_refresh"],
+  odometer: ["sensor", "odometer"],
+  service: ["sensor", "next_service_distance"],
 };
 const OPENINGS = {
   front_left_door_is_open: "Front left door",
@@ -58,49 +60,99 @@ function duration(s) {
 const CSS = `
 :host{display:block;container-type:inline-size}
 *{box-sizing:border-box;min-width:0}
-ha-card{display:block;overflow:hidden;color:var(--primary-text-color,#12262d);background:var(--ha-card-background,var(--card-background-color,#fff));border-radius:var(--ha-card-border-radius,16px)}
-.hero{background:#0d4a5a;color:#fff;padding:18px 20px 22px}
-.top{display:flex;align-items:center;gap:8px;font-size:15px}
-.top b{font-size:18px;flex:1}
-.photo{display:block;width:100%;max-height:190px;object-fit:contain;margin:8px 0}
-.nums{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:14px 0 10px}
-.nums strong{font-size:64px;line-height:1;font-weight:600;letter-spacing:-.02em}
-.nums span{font-size:20px}
-.nums .pct{font-size:30px;font-weight:600}
-.pack{position:relative;height:64px;border:3px solid #fff;border-radius:14px;padding:5px;margin-right:10px}
-.pack::after{content:"";position:absolute;right:-11px;top:18px;width:7px;height:22px;background:#fff;border-radius:0 5px 5px 0}
-.track{position:relative;height:100%}
-.fill{height:100%;border-radius:7px;background:#7fe0cf;transition:width .6s}
-.low .fill{background:#ff9d7a}
-.on .fill{animation:p 2s ease-in-out infinite}
-@keyframes p{50%{opacity:.65}}
-.mark{position:absolute;top:-5px;bottom:-5px;width:3px;background:#fff}
-.stat{margin-top:12px;font-size:16px}
-.body{padding:6px 20px 14px}
-.row{display:flex;align-items:center;gap:12px;min-height:68px;border-bottom:1px solid var(--divider-color,#dfe7e9)}
-.row:last-child{border:0}
-.row>div:first-child{flex:1}
-.row b{display:block;font-size:16px}
-.row small{display:block;font-size:14px;color:var(--secondary-text-color,#52676e)}
-.warn b,.warn small,.err{color:var(--error-color,#b3261e)}
-button{font:inherit;font-weight:600;font-size:15px;min-height:44px;min-width:44px;padding:0 16px;border-radius:12px;border:0;cursor:pointer;color:inherit;background:var(--secondary-background-color,#e8eff1)}
-button:focus-visible{outline:3px solid var(--primary-color,#0d7f94);outline-offset:2px}
-button:disabled{opacity:.45;cursor:default}
-.go{background:#0d4a5a;color:#fff}
-.sure{background:#b3261e;color:#fff}
-.hero button{background:#ffffff26;color:#fff;font-size:14px}
-.step{display:flex;align-items:center;gap:4px}
-.step button{padding:0;font-size:20px}
-.step output{width:52px;text-align:center;font-weight:600}
-.err{padding:12px 0;font-size:15px}
-.msg{padding:20px;font-size:16px;line-height:1.5}
-@container (min-width:620px){
- .wrap{display:grid;grid-template-columns:1.1fr 1fr}
- .hero{display:flex;flex-direction:column;justify-content:center;padding:28px}
- .nums strong{font-size:84px}.pack{height:84px}.pack::after{top:28px}
+ha-card{display:block;overflow:hidden;border:0;border-radius:var(--ha-card-border-radius,20px);background:#141517;color:#f3f4f5;--glow:#cfd6dc;--dim:#a9afb5}
+.wrap{display:grid}
+/* studio */
+.stage{position:relative;overflow:hidden;min-height:430px;display:flex;flex-direction:column;background:#1b1d20;isolation:isolate}
+.stage.charging{--glow:#5fe3c8}.stage.low{--glow:#ff8a66}
+.wall,.floor,.aura,.streak{position:absolute;pointer-events:none}
+.wall{inset:0 0 27% 0;z-index:-3;background:radial-gradient(70% 95% at 50% 82%,#c9ced3 0,#8b9198 28%,#41454a 62%,#1b1d20 100%)}
+.night .wall{background:radial-gradient(70% 95% at 50% 84%,#8f979f 0,#545a61 30%,#292c30 64%,#141517 100%)}
+.floor{inset:73% 0 0 0;z-index:-3;background:linear-gradient(#5d6268,#26282b 45%,#141517)}
+.night .floor{background:linear-gradient(#3d4146,#1d1f21 45%,#141517)}
+.aura{inset:0;z-index:-2;opacity:0;transition:opacity 1.2s;background:radial-gradient(62% 60% at 50% 66%,var(--glow),transparent 72%)}
+.charging .aura{opacity:.55}.low .aura{opacity:.42}
+.top{display:flex;align-items:center;gap:10px;padding:18px 20px 0;font-size:15px;text-shadow:0 1px 6px #0009}
+.top b{font-size:19px;flex:1}
+.nums{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:10px 20px 0;text-shadow:0 2px 14px #000a}
+.nums strong{font-size:84px;line-height:.95;font-weight:600;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.nums small{display:block;font-size:16px;font-weight:500}
+.nums .pct{text-align:right;font-size:34px;line-height:1.1;font-weight:600;padding-top:6px}
+.car{position:relative;width:min(100%,900px);margin:auto auto 0;transform:translate(calc(2% + var(--px,0px)),0)}
+.car img{display:block;width:100%;height:auto;-webkit-user-drag:none}
+.car svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.enter .car{animation:arrive 1.3s cubic-bezier(.16,.8,.24,1)}
+@keyframes arrive{from{transform:translateX(70%);opacity:0}}
+.lights,.cabin{opacity:0;transition:opacity .9s}
+.lit .lights{opacity:1}.warm .cabin,.cool .cabin{opacity:.8}
+.enter:not(.lit) .lights{animation:hello 2.4s 1s both}
+@keyframes hello{0%,30%,60%,100%{opacity:0}12%,45%{opacity:1}}
+.cabin{fill:#ffb066}.cool .cabin{fill:#7cc4ff}
+.warm .cabin,.cool .cabin{animation:breathe 4s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.45}}
+.streak{left:0;right:0;bottom:13%;height:3px;opacity:0;overflow:hidden;z-index:1;transition:opacity .8s}
+.streak i{display:block;width:45%;height:100%;background:linear-gradient(90deg,transparent,var(--glow),#fff,transparent)}
+.charging .streak{opacity:1}.charging .streak i{animation:run 2.2s linear infinite}
+@keyframes run{from{transform:translateX(230%)}to{transform:translateX(-110%)}}
+.gap{flex:1;min-height:24px}
+.base{padding:12px 20px 20px;background:linear-gradient(transparent,#141517 38%);margin-top:-14px;z-index:2}
+.bar{position:relative;height:14px;border-radius:7px;background:#ffffff24;margin:12px 0 12px}
+.fill{position:relative;overflow:hidden;height:100%;border-radius:7px;background:#e9edf0;transition:width 1.4s cubic-bezier(.2,.8,.2,1)}
+.charging .fill,.low .fill{background:var(--glow)}
+.charging .fill::after{content:"";position:absolute;inset:0;width:40%;background:linear-gradient(90deg,transparent,#fffc,transparent);animation:shine 2s linear infinite}
+@keyframes shine{from{transform:translateX(-100%)}to{transform:translateX(280%)}}
+.mark{position:absolute;top:-5px;bottom:-5px;width:3px;margin-left:-1px;border-radius:2px;background:#fff}
+.stat{font-size:16px;font-weight:500}
+/* panel */
+.panel{padding:4px 16px 18px;background:#141517}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.tile{display:flex;flex-direction:column;gap:12px;padding:14px;border-radius:18px;background:#212327}
+.tile.wide{grid-column:1/-1}
+.tile.alert{background:#4a211b}
+.head{display:flex;align-items:center;gap:12px}
+.head ha-icon{--mdc-icon-size:26px;width:26px;height:26px;flex:none;color:var(--dim)}
+.on .head ha-icon{color:#ffb066}.live .head ha-icon{color:#5fe3c8}.alert .head ha-icon{color:#ff9d86}
+.head b{display:block;font-size:16px;line-height:1.25}
+.head small{display:block;font-size:14px;line-height:1.35;color:var(--dim)}
+.alert small{color:#ffd0c5}
+.ctl{display:flex;gap:8px;margin-top:auto}
+.limits{display:grid;gap:10px}
+.limit{display:flex;align-items:center;gap:10px;justify-content:space-between;font-size:15px}
+.limit b{display:block;font-weight:600}.limit small{color:var(--dim);font-size:14px}
+button{font:inherit;font-weight:600;font-size:15px;min-height:46px;min-width:46px;padding:0 16px;border-radius:14px;border:0;cursor:pointer;color:#f3f4f5;background:#34373c;transition:transform .12s,background .2s}
+button:active{transform:scale(.96)}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button:disabled{opacity:.42;cursor:default}
+.ctl button{flex:1}
+.go{background:#f3f4f5;color:#141517}
+.sure{background:#d9442f;color:#fff}
+.top button{background:#0006;font-size:14px;min-height:44px}
+.step{display:flex;align-items:center;gap:2px;flex:none}
+.step button{padding:0;font-size:21px;flex:none}
+.step output{width:54px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
+.facts{display:flex;flex-wrap:wrap;gap:6px 22px;padding:16px 4px 0;font-size:14px;color:var(--dim)}
+.facts b{color:#f3f4f5;font-weight:600}
+.err{margin:0 0 10px;padding:12px 14px;border-radius:14px;background:#4a211b;font-size:15px}
+.err:empty{display:none}
+.msg{padding:22px;font-size:16px;line-height:1.5}
+@container (max-width:430px){.nums strong{font-size:74px}.stage{min-height:400px}}
+@container (min-width:820px){
+ .wrap{grid-template-columns:minmax(0,1.75fr) minmax(330px,1fr)}
+ .stage{min-height:600px}.nums{padding:16px 32px 0}.top{padding:26px 32px 0}.base{padding:12px 32px 30px}
+ .nums strong{font-size:132px}.nums .pct{font-size:52px}.nums small{font-size:19px}
+ .panel{padding:24px 22px;align-self:stretch;display:flex;flex-direction:column;justify-content:center}
 }
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 `;
+
+// Light overlays drawn over the photo, in the photo's own coordinates (1024 x 454, facing left).
+const LIGHTS = `<svg viewBox="0 0 1024 454" preserveAspectRatio="none" aria-hidden="true">
+<defs><clipPath id="left"><path d="M-300 0H215V454H-300Z"/></clipPath><linearGradient id="heat" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".85"/></linearGradient><mask id="heatm"><path d="M250 90H870V195H250Z" fill="url(#heat)"/></mask>
+<radialGradient id="lamp"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".3" stop-color="#eaf3ff" stop-opacity=".5"/><stop offset="1" stop-color="#eaf3ff" stop-opacity="0"/></radialGradient></defs>
+<g class="cabin" style="mix-blend-mode:screen" fill-opacity=".8"><path mask="url(#heatm)" d="M539 106H617V190H494ZM634 109 742 119 754 189 637 190ZM754 121 853 137 808 189H771ZM275 181 380 105 520 93 437 180Z"/></g>
+<g class="lights" style="mix-blend-mode:screen"><ellipse cx="205" cy="272" rx="420" ry="62" fill="url(#lamp)" clip-path="url(#left)" opacity=".75"/>
+<circle cx="212" cy="260" r="120" fill="url(#lamp)"/>
+<g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round"><path d="M312 207 262 220 243 290 179 303" stroke-width="22" opacity=".2"/><path d="M312 207 262 220 243 290 179 303" stroke-width="12" opacity=".35"/><path d="M312 207 262 220 243 290 179 303" stroke-width="5"/></g></g></svg>`;
 
 class Ev9Card extends HTMLElement {
   static getStubConfig() { return {}; }
@@ -109,13 +161,15 @@ class Ev9Card extends HTMLElement {
       schema: [
         { name: "device", selector: { device: { integration: PLATFORM } } },
         { name: "name", selector: { text: {} } },
-        { name: "image", selector: { text: {} } },
+        { name: "image", selector: { image: { original: true } } },
+        { name: "light_effects", selector: { boolean: {} } },
         { name: "read_only", selector: { boolean: {} } },
       ],
       computeLabel: (s) => ({
         device: "Car (only needed if you have more than one)",
         name: "Name shown on the card",
-        image: "Photo of your car, e.g. /local/ev9.png (optional)",
+        image: "Photo of your car (a PNG with a see-through background looks best)",
+        light_effects: "Light up the headlights and windows (photo must be the front view, facing left)",
         read_only: "Hide the controls (view only)",
       })[s.name],
     };
@@ -132,9 +186,9 @@ class Ev9Card extends HTMLElement {
       if (b && !b.disabled) this._act(b.dataset.a);
     });
   }
-  setConfig(config) { this._config = config || {}; this._sig = null; this._draw(); }
+  setConfig(config) { this._config = config || {}; this._sig = null; this._built = false; this._draw(); }
   set hass(hass) { this._hass = hass; this._draw(); }
-  getCardSize() { return 8; }
+  getCardSize() { return 12; }
   getGridOptions() { return { columns: 12, min_columns: 6, rows: "auto" }; }
   connectedCallback() { this._clock = setInterval(() => this._draw(true), 60000); this._draw(true); }
   disconnectedCallback() {
@@ -160,16 +214,72 @@ class Ev9Card extends HTMLElement {
     return s;
   }
 
+  _build() {
+    const image = this._config.image;
+    this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card><div class="wrap">
+      <section class="stage enter"><div class="wall"></div><div class="floor"></div><div class="aura"></div>
+        <div class="top"></div>
+        <div class="nums"><div><strong>–</strong><small></small></div><div class="pct"></div></div>
+        <div class="gap"></div>
+        ${image ? `<div class="car"><img alt="" src="${esc(image)}">${this._config.light_effects ? LIGHTS : ""}</div>` : ""}
+        <div class="streak"><i></i></div>
+        <div class="base"><div class="bar" role="img"><div class="fill" style="width:0"></div><div class="mark" hidden></div></div><div class="stat"></div></div>
+      </section>
+      <section class="panel"><div class="err" role="alert"></div><div class="tiles"></div><div class="facts"></div></section>
+    </div></ha-card>`;
+    this._parts = {};
+    const stage = this._q(".stage");
+    stage.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "mouse") return;
+      const r = stage.getBoundingClientRect();
+      stage.style.setProperty("--px", `${((e.clientX - r.left) / r.width - 0.5) * -14}px`);
+    });
+    // The arrival animation plays once, not every time the data changes.
+    setTimeout(() => stage.classList.remove("enter"), 3600);
+    this._built = true;
+  }
+  _q(sel) { return this.shadowRoot.querySelector(sel); }
+  // Only touches the page when something changed, so animations keep running.
+  _set(sel, html) {
+    if (this._parts[sel] === html) return;
+    this._parts[sel] = html;
+    const focused = this.shadowRoot.activeElement?.dataset?.a;
+    const el = this._q(sel);
+    el.innerHTML = html;
+    if (focused && !this.shadowRoot.activeElement) el.querySelector(`[data-a="${focused}"]`)?.focus();
+  }
+  _count(to) {
+    const el = this._q(".nums strong");
+    if (this._shown === to && el.textContent !== "–") return;
+    cancelAnimationFrame(this._raf);
+    const from = this._shown ?? 0;
+    this._shown = to;
+    if (to === null) { el.textContent = "–"; return; }
+    if (matchMedia("(prefers-reduced-motion:reduce)").matches || document.hidden) { el.textContent = to; return; }
+    const start = performance.now();
+    const tick = (t) => {
+      const p = Math.min(1, Math.max(0, (t - start) / 1200));
+      el.textContent = Math.round(from + (to - from) * (1 - (1 - p) ** 3));
+      if (p < 1) this._raf = requestAnimationFrame(tick);
+    };
+    this._raf = requestAnimationFrame(tick);
+  }
+
   _draw(force) {
     if (!this._hass || !this._config) return;
     const s = this._find();
-    const sig = JSON.stringify([s, this._busy, this._draft, this._sure, this._error, this._config]);
+    const sun = this._hass.states["sun.sun"]?.state;
+    const sig = JSON.stringify([s, sun, this._busy, this._draft, this._sure, this._error]);
     if (!force && sig === this._sig) return;
     this._sig = sig;
     this._s = s;
-    const focused = this.shadowRoot.activeElement?.dataset?.a;
-    this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card>${s.found ? this._html(s) : `<div class="msg"><b>No Kia found yet.</b><br>Add the Kia Uvo / Hyundai Bluelink integration under Settings, Devices &amp; services, and sign in. Your car will then appear here by itself.</div>`}</ha-card>`;
-    if (focused) this.shadowRoot.querySelector(`[data-a="${focused}"]`)?.focus();
+    if (!s.found) {
+      this._built = false;
+      this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card><div class="msg"><b>No Kia found yet.</b><br>Add the Kia Uvo / Hyundai Bluelink integration under Settings, Devices &amp; services, and sign in. Your car will then appear here by itself.</div></ha-card>`;
+      return;
+    }
+    if (!this._built) { this._shown = undefined; this._build(); }
+    this._update(s, sun);
   }
 
   _btn(a, label, cls = "", off = false) {
@@ -180,7 +290,7 @@ class Ev9Card extends HTMLElement {
     return `<div class="step"><button data-a="${key}:down" aria-label="Lower ${label}" ${off || value <= min ? "disabled" : ""}>−</button><output>${value}${suffix}</output><button data-a="${key}:up" aria-label="Raise ${label}" ${off || value >= max ? "disabled" : ""}>+</button></div>`;
   }
 
-  _html(s) {
+  _update(s, sun) {
     const view = !!this._config.read_only;
     const pct = num(s.battery), range = num(s.range), kw = num(s.power);
     const charging = s.charging?.state === "on", plugged = s.plugged?.state === "on";
@@ -188,61 +298,80 @@ class Ev9Card extends HTMLElement {
     const limitKey = fast ? "limitDc" : "limitAc";
     const limit = this._draft[limitKey] ?? num(s[limitKey]);
     const left = duration(s.minutesLeft);
+    const lock = s.lock?.state;
+    const climateOn = known(s.climate) && s.climate.state !== "off";
+    const open = s.openings.filter(([, e]) => e?.state === "on").map(([l]) => l);
+    const readable = s.openings.some(([, e]) => known(e));
+    const temp = s.climate ? this._temp() : 70;
+    const warm = temp >= (temp < 45 ? 21 : 70);
 
-    const status = charging
-      ? `Charging${kw ? ` at ${Math.round(kw * 10) / 10} kW` : ""}${left ? `, about ${left} left` : ""}`
-      : plugged ? "Plugged in, not charging"
-      : known(s.plugged) ? "Not plugged in" : "Charging status unavailable";
+    // Scene
+    const stage = this._q(".stage");
+    const on = (name, yes) => stage.classList.toggle(name, !!yes);
+    on("charging", charging);
+    on("low", !charging && pct !== null && pct <= 20);
+    on("lit", lock === "unlocked" || open.length);
+    on("warm", climateOn && warm);
+    on("cool", climateOn && !warm);
+    on("night", sun === "below_horizon");
 
     const when = known(s.updated) ? new Date(s.updated.state) : null;
     const old = when && Date.now() - when > 12 * 3600000;
     const fresh = when && !isNaN(when) ? `${old ? "Old data: " : "Updated "}${ago(when)}` : "Update time unknown";
     const cooling = Date.now() - (this._refreshed || 0) < REFRESH_COOLDOWN;
+    this._set(".top", `<b>${esc(s.name)}</b><span>${fresh}</span>${view || !s.refresh ? "" : this._btn("refresh", cooling ? "Asked" : "Refresh", "", cooling)}`);
+    this._count(range === null ? null : Math.round(range));
+    const unit = s.range?.attributes.unit_of_measurement || "mi";
+    this._set(".nums small", unit === "km" ? "kilometers of range" : "miles of range");
+    this._set(".pct", pct === null ? "–" : `${Math.round(pct)}%`);
+    this._q(".fill").style.width = `${Math.max(0, Math.min(100, pct ?? 0))}%`;
+    this._q(".bar").setAttribute("aria-label", `Battery ${pct === null ? "unknown" : Math.round(pct) + " percent"}`);
+    const mark = this._q(".mark");
+    mark.hidden = limit === null || limit >= 100;
+    mark.style.left = `${limit ?? 0}%`;
+    const status = charging
+      ? `Charging${kw ? ` at ${Math.round(kw * 10) / 10} kW` : ""}${left ? `, about ${left} left` : ""}`
+      : plugged ? "Plugged in, not charging"
+      : known(s.plugged) ? "Not plugged in" : "Charging status unavailable";
+    this._set(".stat", `${status}${limit !== null && (plugged || charging) ? `. Stops at ${limit}%` : ""}`);
 
-    const rows = [];
-    const row = (title, detail, control = "", warn = false) =>
-      rows.push(`<div class="row${warn ? " warn" : ""}"><div><b>${title}</b><small>${detail}</small></div>${view ? "" : control}</div>`);
+    // Controls
+    const tiles = [];
+    const tile = (icon, title, detail, control = "", cls = "") =>
+      tiles.push(`<div class="tile ${cls}"><div class="head"><ha-icon icon="mdi:${icon}"></ha-icon><div><b>${title}</b><small>${detail}</small></div></div>${control && !view ? `<div class="ctl">${control}</div>` : ""}</div>`);
 
-    if (this._error) rows.push(`<div class="err" role="alert">${esc(this._error)}</div>`);
-
-    const open = s.openings.filter(([, e]) => e?.state === "on").map(([l]) => l);
-    const readable = s.openings.some(([, e]) => known(e));
-    if (open.length) row(`${open.length === 1 ? `${open[0]} is open` : `${open.length} things are open`}`, open.length > 1 ? open.join(", ") : "Close it before you lock", "", true);
-
+    if (open.length) tile("car-door", open.length === 1 ? `${open[0]} is open` : `${open.length} things are open`, open.length > 1 ? open.join(", ") : "Close it before you lock", "", "alert wide");
     if (s.lock) {
-      const l = s.lock.state;
-      if (l === "locked") row("Locked", open.length ? "Something is still open" : readable ? "Everything reported is closed" : "Door status unavailable", this._btn("unlock", this._sure ? "Tap to confirm" : "Unlock", this._sure ? "sure" : ""));
-      else if (l === "unlocked") row("Unlocked", "Doors are not locked", this._btn("lock", "Lock", "go"), true);
-      else row("Lock status unavailable", "Waiting for the car", this._btn("lock", "Lock"));
-    }
-    if (s.climate) {
-      const on = known(s.climate) && s.climate.state !== "off";
-      const a = s.climate.attributes;
-      const t = this._temp();
-      const off = !known(s.climate) || this._busy.climate;
-      row("Climate", on ? `Running${a.temperature ? ` at ${a.temperature}°` : ""}` : known(s.climate) ? "Off" : "Unavailable",
-        on ? this._btn("climate:stop", "Stop")
-           : this._stepper("temp", "temperature", t, "°", a.min_temp ?? 62, a.max_temp ?? 82, off) + this._btn("climate:start", "Start", "go", off));
+      if (lock === "locked") tile("lock", "Locked", open.length ? "Something is open" : readable ? "All closed" : "Doors unknown", this._btn("unlock", this._sure ? "Tap to confirm" : "Unlock", this._sure ? "sure" : ""));
+      else if (lock === "unlocked") tile("lock-open-variant", "Unlocked", "Not secured", this._btn("lock", "Lock", "go"), "alert");
+      else tile("lock-question", "Lock unknown", "Waiting for the car", this._btn("lock", "Lock"));
     }
     if (s.chargeSwitch && (plugged || charging))
-      row("Charging", charging ? "In progress" : "Ready to start", this._btn(charging ? "charge:stop" : "charge:start", charging ? "Stop" : "Start", charging ? "" : "go"));
-    for (const [key, label, detail] of [["limitAc", "Home charge limit", "Everyday AC charging"], ["limitDc", "Fast charge limit", "DC stations on the road"]]) {
-      const n = this._draft[key] ?? num(s[key]);
-      if (n === null) continue;
-      const a = s[key].attributes;
-      row(label, this._busy[key] ? "Sending…" : view ? `${n}%` : detail, this._stepper(key, label, n, "%", a.min ?? 50, a.max ?? 100, this._busy[key]));
+      tile("ev-station", charging ? "Charging" : "Plugged in", charging ? "In progress" : "Ready to start", this._btn(charging ? "charge:stop" : "charge:start", charging ? "Stop" : "Start", charging ? "" : "go"), charging ? "live" : "");
+    else if (known(s.plugged)) tile("ev-plug-ccs1", "Unplugged", "Plug in to charge");
+    if (s.climate) {
+      const a = s.climate.attributes;
+      const off = !known(s.climate) || this._busy.climate;
+      tile(climateOn ? "fan" : "car-seat-heater", "Climate", climateOn ? `Running${a.temperature ? ` at ${a.temperature}°` : ""}` : known(s.climate) ? "Set the cabin before you leave" : "Unavailable",
+        climateOn ? this._btn("climate:stop", "Stop")
+          : this._stepper("temp", "temperature", temp, "°", a.min_temp ?? 62, a.max_temp ?? 82, off) + this._btn("climate:start", "Start", "go", off), `wide${climateOn ? " on" : ""}`);
     }
-    if (s.tires?.state === "on") row("Tire pressure warning", "Check all four tires", "", true);
+    const limits = [["limitAc", "Home limit", "Everyday charging"], ["limitDc", "Fast limit", "DC stations"]].map(([key, label, detail]) => {
+      const n = this._draft[key] ?? num(s[key]);
+      if (n === null) return "";
+      const a = s[key].attributes;
+      return `<div class="limit"><span><b>${label}</b><small>${this._busy[key] ? "Sending…" : detail}</small></span>${view ? `<b>${n}%</b>` : this._stepper(key, label, n, "%", a.min ?? 50, a.max ?? 100, this._busy[key])}</div>`;
+    }).join("");
+    if (limits) tiles.push(`<div class="tile wide limits">${limits}</div>`);
+    if (s.tires?.state === "on") tile("car-tire-alert", "Tire pressure warning", "Check all four tires", "", "alert wide");
     const v12 = num(s.battery12v);
-    if (v12 !== null && v12 < 60) row("12V battery is low", `${v12}%. Avoid waking the car until it has been driven or charged`, "", true);
+    if (v12 !== null && v12 < 60) tile("car-battery", "12V battery is low", `${v12}%. Avoid waking the car until it has been driven or charged`, "", "alert wide");
+    this._set(".err", this._error ? esc(this._error) : "");
+    this._set(".tiles", tiles.join(""));
 
-    return `<div class="wrap"><section class="hero${pct !== null && pct <= 20 ? " low" : ""}${charging ? " on" : ""}">
-      <div class="top"><b>${esc(s.name)}</b><span>${fresh}</span>${view || !s.refresh ? "" : this._btn("refresh", cooling ? "Asked" : "Refresh", "", cooling)}</div>
-      ${this._config.image ? `<img class="photo" alt="" src="${esc(this._config.image)}">` : ""}
-      <div class="nums"><div><strong>${range === null ? "–" : Math.round(range)}</strong> <span>${esc(s.range?.attributes.unit_of_measurement || "mi")} range</span></div><div class="pct">${pct === null ? "–" : Math.round(pct) + "%"}</div></div>
-      <div class="pack" role="img" aria-label="Battery ${pct === null ? "unknown" : Math.round(pct) + " percent"}"><div class="track"><div class="fill" style="width:${Math.max(0, Math.min(100, pct ?? 0))}%"></div>${limit !== null && limit < 100 ? `<div class="mark" style="left:${limit}%"></div>` : ""}</div></div>
-      <div class="stat">${status}${limit !== null && (plugged || charging) ? `. Stops at ${limit}%` : ""}</div>
-    </section><section class="body">${rows.join("")}</section></div>`;
+    const fact = (label, value) => (value ? `<span>${label} <b>${value}</b></span>` : "");
+    const dist = (e) => (num(e) === null ? "" : `${Math.round(num(e)).toLocaleString()} ${esc(e.attributes.unit_of_measurement || "")}`);
+    this._set(".facts", fact("Odometer", dist(s.odometer)) + fact("Next service in", dist(s.service)) + fact("Tires", s.tires?.state === "off" ? "OK" : "") + fact("12V battery", v12 === null ? "" : `${Math.round(v12)}%`));
   }
 
   _temp() {

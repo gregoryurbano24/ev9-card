@@ -2,7 +2,7 @@
 
 One Home Assistant card for a Kia EV: range, battery, charging, climate, locks and open doors. It needs no other card plugins.
 
-**Status: 0.1.0.** First release, built and tested with sample data.
+**Version 0.2.0** puts a photo of your car in a studio scene. The lighting reacts to charging, climate, locks and time of day.
 
 ## Before you start
 
@@ -24,7 +24,8 @@ The card finds your car by itself.
 |---|---|
 | `device` | Picks the car, if you have more than one |
 | `name` | Name shown on the card |
-| `image` | Photo of your car, such as `/local/ev9.png` |
+| `image` | Photo of your car. A PNG with a see-through background looks best |
+| `light_effects` | Lights up the headlights and windows. Made for a 1024 x 454 front view facing left |
 | `read_only` | Hides every control. Useful on a wall tablet kids can reach |
 
 ## Update
