@@ -2,7 +2,7 @@
 
 One Home Assistant card for a Kia EV: range, battery, charging, climate, locks and open doors. It needs no other card plugins.
 
-**Version 0.5** gives the 3D house card real shadows, detailed furniture, trim, doors and railings. Version 0.4 added the card. Version 0.3 added one-tap actions and a scene that follows the real weather, time of day and what your car is doing.
+**Version 0.6** adds exterior lighting that comes on at sunset and off at sunrise, seasonal string lights, and a sky with stars and the real moon phase. Version 0.5 gave the 3D house card real shadows, detailed furniture, trim, doors and railings. Version 0.4 added the card. Version 0.3 added one-tap actions and a scene that follows the real weather, time of day and what your car is doing.
 
 ## One-tap actions
 
