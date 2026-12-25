@@ -2,7 +2,7 @@
 
 One Home Assistant card for a Kia EV: range, battery, charging, climate, locks and open doors. It needs no other card plugins.
 
-**Version 0.3.0** adds one-tap actions and a scene that follows the real weather, time of day and what your car is doing.
+**Version 0.4** adds a live 3D house card. Version 0.3 added one-tap actions and a scene that follows the real weather, time of day and what your car is doing.
 
 ## One-tap actions
 
