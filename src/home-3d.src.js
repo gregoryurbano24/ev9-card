@@ -108,7 +108,7 @@ class Home3DCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._view = "outside"; this._sel = null; this._t = 0;
+    this._view = "outside"; this._sel = null; this._t = 0; this._motion = [];
     this.shadowRoot.addEventListener("click", (e) => { const b = e.target.closest("[data-a]"); if (b) this._act(b.dataset.a, b.dataset.v); });
     this.shadowRoot.addEventListener("input", (e) => { if (e.target.id === "dim") this._dim(+e.target.value); });
   }
@@ -147,6 +147,7 @@ class Home3DCard extends HTMLElement {
   _start() {
     const H = this._house, card = this._q("ha-card");
     if (!H || !card) return;
+    this._sig = null;
     let r;
     try { r = new THREE.WebGLRenderer({ antialias: true, powerPreference: "low-power" }); }
     catch { card.insertAdjacentHTML("beforeend", `<div class="msg" style="padding-top:90px">This device can't show 3D graphics.</div>`); return; }
