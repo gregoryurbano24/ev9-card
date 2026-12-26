@@ -1,6 +1,6 @@
 /* EV9 Card for Home Assistant. No other plugins needed.
  * Reads the vehicle from the "Kia Uvo / Hyundai Bluelink" (kia_uvo) integration. */
-const VERSION = "0.6.0";
+const VERSION = "0.7.0";
 const PLATFORM = "kia_uvo";
 const CONFIRM_MS = 5000;        // unlock must be tapped twice within this time
 const LIMIT_SEND_DELAY = 1500;  // several taps on a limit become one command
@@ -231,6 +231,89 @@ button:disabled{opacity:.42;cursor:default}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 `;
 
+/* ---------- neon ---------- */
+// [id, name, color 1, color 2]. "auto" follows what the car is doing.
+const NEON = [
+  ["auto", "Auto", "", ""],
+  ["miami", "Miami", "#ff2fa0", "#22e6ff"],
+  ["ice", "Ice", "#38d9ff", "#7d7bff"],
+  ["violet", "Violet", "#b44dff", "#ff3fd0"],
+  ["toxic", "Toxic", "#8dff3a", "#19ffc2"],
+  ["ember", "Ember", "#ff4a26", "#ffb224"],
+  ["rainbow", "Rainbow", "#ff2fa0", "#22e6ff"],
+  ["off", "Off", "", ""],
+];
+// Registered so the browser can fade from one neon color to the next.
+for (const [name, v] of [["--n1", "#ff2fa0"], ["--n2", "#22e6ff"]]) try { window.CSS.registerProperty({ name, syntax: "<color>", inherits: true, initialValue: v }); } catch { /* already there, or not supported */ }
+const HEX = (() => {
+  const R = 62, H = R * Math.sqrt(3), out = [];
+  for (let c = 0; c < 12; c++) for (let r = 0; r < 5; r++) {
+    if ((c * 7 + r * 5) % 9 === 0 || (c < 4 && r < 2)) continue; // gaps, and quiet space behind the numbers
+    const x = 60 + c * R * 1.5, y = 30 + r * H + (c % 2 ? H / 2 : 0);
+    const d = Array.from({ length: 6 }, (_, i) => `${i ? "L" : "M"}${(x + Math.cos(i * Math.PI / 3) * (R - 5)).toFixed(1)} ${(y + Math.sin(i * Math.PI / 3) * (R - 5)).toFixed(1)}`).join("") + "Z";
+    out.push(`<g class="hx ${(c + r) % 3 === 0 ? "b" : ""}" style="--i:${(c * 3 + r * 5) % 13}"><path d="${d}" stroke-width="15" opacity=".13"/><path d="${d}" stroke-width="7" opacity=".3"/><path d="${d}" stroke-width="2.4"/><path class="core" d="${d}" stroke-width="1"/></g>`);
+  }
+  return `<svg class="hex" viewBox="0 0 1130 560" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${out.join("")}</svg>`;
+})();
+const NEON_CSS = `
+.hex,.grid,.under,.car .mirror,.tube,.spill{display:none}
+.neo{transition:--n1 1.2s,--n2 1.2s}
+.neo.rainbow{animation:spectrum 14s linear infinite}
+@keyframes spectrum{0%,100%{--n1:#ff2fa0;--n2:#22e6ff}20%{--n1:#ff8a1f;--n2:#ff2fa0}40%{--n1:#9dff3a;--n2:#ffb224}60%{--n1:#19ffc2;--n2:#8dff3a}80%{--n1:#5b7bff;--n2:#c04dff}}
+.neo ha-card,.neo.wrap{background:#08080d}
+.neo .stage{background:#08080d;--glow:var(--n1)}
+.neo .wall{background:radial-gradient(62% 72% at 52% 96%,color-mix(in srgb,var(--n1) 46%,#0b0b14) 0,color-mix(in srgb,var(--n2) 16%,#0b0b13) 46%,#07070c 100%)}
+.neo .floor{background:linear-gradient(color-mix(in srgb,var(--n1) 30%,#0a0a11),#08080d 62%)}
+.neo .stars,.neo .ridge{opacity:0}
+.neo .hex{display:block;position:absolute;inset:0 0 27% 0;width:100%;height:73%;z-index:-3;fill:none;stroke:var(--n1);opacity:.62;-webkit-mask:linear-gradient(100deg,transparent 14%,#000 52%),linear-gradient(#000,#000);mask:linear-gradient(100deg,transparent 14%,#000 52%)}
+.hex .b{stroke:var(--n2)}.hex .core{stroke:#fff;opacity:.75}
+.hx{animation:hum 6s calc(var(--i)*-.9s) ease-in-out infinite}
+@keyframes hum{0%,100%{opacity:1}50%{opacity:.42}}
+.enter .hx{animation:strike 1.1s calc(var(--i)*.09s) both}
+@keyframes strike{0%,18%,30%,46%{opacity:0}12%,24%,40%{opacity:.9}100%{opacity:1}}
+.neo .grid{display:block;position:absolute;left:-40%;right:-40%;top:73%;height:60%;z-index:-2;transform:perspective(420px) rotateX(64deg);transform-origin:50% 0;background:linear-gradient(90deg,color-mix(in srgb,var(--n2) 70%,transparent) 0 2px,transparent 2px) 50% 0/74px 74px,linear-gradient(color-mix(in srgb,var(--n2) 70%,transparent) 0 2px,transparent 2px) 0 0/74px 74px;-webkit-mask:linear-gradient(#000,transparent 82%);mask:linear-gradient(#000,transparent 82%);opacity:.5}
+.neo .moving .grid,.neo .moving.stage .grid,.neo .show .grid,.neo .charging .grid{animation:roll 1.1s linear infinite}
+.neo .charging .grid{animation-duration:4s}
+@keyframes roll{to{background-position:50% 74px,0 74px}}
+.neo .aura{opacity:.34;mix-blend-mode:screen}
+.neo .tube{display:block;position:absolute;left:0;right:0;top:73%;height:3px;margin-top:-2px;z-index:-2;background:linear-gradient(90deg,var(--n2),#fff 30%,#fff 70%,var(--n1));box-shadow:0 0 10px 2px var(--n1),0 0 34px 8px color-mix(in srgb,var(--n1) 55%,transparent);opacity:.85}
+.neo .car>img:not(.mirror){filter:drop-shadow(0 0 1.5px var(--n1)) drop-shadow(0 0 12px color-mix(in srgb,var(--n1) 60%,transparent)) drop-shadow(0 -3px 22px color-mix(in srgb,var(--n2) 34%,transparent))}
+.neo .under{display:block;position:absolute;z-index:-1;left:3%;right:1%;bottom:-7%;height:26%;border-radius:50%;background:radial-gradient(closest-side,#fff,var(--n1) 26%,color-mix(in srgb,var(--n1) 45%,transparent) 55%,transparent);filter:blur(13px);opacity:.95;animation:pulse 4.5s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.68;transform:scaleX(.96)}}
+.neo .charging .under{animation-duration:1.8s}.neo .low .under{animation:flick 3s infinite}
+@keyframes flick{0%,40%,46%,100%{opacity:.95}43%,49%{opacity:.25}}
+.neo .car .mirror{display:block;position:absolute;left:0;top:calc(100% - 3.2%);transform:scaleY(-1);opacity:.3;filter:blur(2.5px) saturate(1.4);-webkit-mask:linear-gradient(transparent 52%,#000);mask:linear-gradient(transparent 52%,#000);pointer-events:none}
+.neo .spill{display:block;position:absolute;inset:0;pointer-events:none;-webkit-mask:var(--img) 0 0/100% 100% no-repeat;mask:var(--img) 0 0/100% 100% no-repeat;mix-blend-mode:multiply;background:linear-gradient(transparent 66%,color-mix(in srgb,var(--n1) 82%,#000) 84%,color-mix(in srgb,var(--n1) 45%,#000))}
+.neo .base{background:linear-gradient(transparent,#08080dcc 45%,#08080d);z-index:2;position:relative}
+.neo .nums strong{color:#fff;text-shadow:0 0 5px #fff9,0 0 16px var(--n1),0 0 42px var(--n1),0 0 84px color-mix(in srgb,var(--n1) 70%,transparent)}
+.neo .nums .pct{text-shadow:0 0 4px #fff8,0 0 14px var(--n2),0 0 36px var(--n2)}
+.neo .enter .nums strong{animation:sign 1.7s .2s both}
+@keyframes sign{0%,14%,22%,34%,42%{opacity:.12}10%,18%,38%{opacity:1}50%,100%{opacity:1}}
+.neo .bar{background:#ffffff14;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--n2) 40%,transparent)}
+.neo .fill{overflow:visible;background:linear-gradient(90deg,var(--n2),var(--n1));box-shadow:0 0 12px var(--n1),0 0 30px color-mix(in srgb,var(--n1) 60%,transparent)}
+.neo .charging .fill{overflow:hidden}
+.neo .streak i{background:linear-gradient(90deg,transparent,var(--n2),#fff,transparent)}
+.neo .chips span:not(.good):not(.count){box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--n2) 55%,transparent)}
+.neo .panel{background:#08080d}
+.neo .tile:not(.alert),.neo .quick button:not(.go):not(.hot){background:#12121b;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--n1) 42%,transparent),0 0 16px -7px var(--n1)}
+.neo .quick button:not(.go):not(.hot) ha-icon,.neo .tile:not(.alert) .head ha-icon{color:var(--n2);filter:drop-shadow(0 0 5px var(--n2))}
+.neo .quick .go{background:var(--n1);color:#0b0710;box-shadow:0 0 22px -3px var(--n1)}
+.neo .seg{background:#08080d}.neo .tile:not(.alert) button:not(.go):not(.sure):not(.link):not(.sw):not([aria-pressed]){background:#23232f}
+.neo .seg button[aria-pressed=true]{background:var(--n2);color:#080b10}
+.neo .show .under{animation:party .8s linear infinite}.neo .show .hx{animation:hum .55s calc(var(--i)*-.12s) infinite}
+.neo .show .car>img:not(.mirror){animation:bob .5s ease-in-out infinite}
+.neo .show .lights{animation:hello 1.7s infinite}.neo .show .turn{animation:turn .8s infinite steps(2,jump-none)}
+.neo.party{animation:spectrum 1.8s linear infinite}
+@keyframes party{50%{opacity:.35;transform:scale(1.12,1.25)}}@keyframes bob{50%{transform:translateY(-3px)}}
+.paint{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.paint .sw{display:flex;flex-direction:column;align-items:center;gap:6px;min-height:64px;padding:6px 0;background:none!important;box-shadow:none;font-size:13px;font-weight:500;color:#c9ccd6;border-radius:14px}
+.paint i{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,var(--a),var(--b))}
+.paint .sw[aria-pressed=true]{color:#fff;font-weight:600}.paint .sw[aria-pressed=true] i{box-shadow:0 0 0 3px #08080d,0 0 0 5px #fff}
+.paint .auto i{background:conic-gradient(#19ffc2,#38d9ff,#b44dff,#ff2fa0,#ffb224,#19ffc2)}
+.paint .rainbow i{background:conic-gradient(red,#ff0,#0f0,#0ff,#00f,#f0f,red)}
+.paint .off i{background:none;border:2px solid #8a8f98}
+`;
+
 // Light overlays drawn over the photo, in the photo's own coordinates (1024 x 454, facing left).
 const LIGHTS = `<svg viewBox="0 0 1024 454" preserveAspectRatio="none" aria-hidden="true">
 <defs><clipPath id="left"><path d="M-300 0H215V454H-300Z"/></clipPath><linearGradient id="heat" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".85"/></linearGradient><mask id="heatm"><path d="M250 90H870V195H250Z" fill="url(#heat)"/></mask>
@@ -253,6 +336,7 @@ class Ev9Card extends HTMLElement {
         { name: "name", selector: { text: {} } },
         { name: "image", selector: { image: { original: true } } },
         { name: "light_effects", selector: { boolean: {} } },
+        { name: "neon", selector: { select: { mode: "dropdown", options: NEON.map(([value, label]) => ({ value, label })) } } },
         { name: "weather", selector: { entity: { domain: "weather" } } },
         { name: "seat_comfort", default: true, selector: { boolean: {} } },
         { name: "read_only", selector: { boolean: {} } },
@@ -262,6 +346,7 @@ class Ev9Card extends HTMLElement {
         name: "Name shown on the card",
         image: "Photo of your car (a PNG with a see-through background looks best)",
         light_effects: "Light up the headlights and windows (photo must be the front view, facing left)",
+        neon: "Neon lighting (adds a color picker to the card)",
         weather: "Weather to show in the scene (found automatically)",
         seat_comfort: "Use heated and cooled front seats with Get ready",
         read_only: "Hide the controls (view only)",
@@ -278,7 +363,7 @@ class Ev9Card extends HTMLElement {
     this._queue = Promise.resolve();
     this._leave = store.get("leave") || 10;
     this.shadowRoot.addEventListener("click", (e) => {
-      if (e.target.closest(".car")) this._play("flash", 1700); // just a wave hello, nothing goes to the car
+      if (e.target.closest(".car")) this._neonOn() ? this._show() : this._play("flash", 1700); // just a wave hello, nothing goes to the car
       const b = e.target.closest("button[data-a]");
       if (b && !b.disabled) this._act(b.dataset.a);
     });
@@ -322,13 +407,13 @@ class Ev9Card extends HTMLElement {
 
   _build() {
     const image = this._config.image;
-    this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card><div class="wrap">
-      <section class="stage enter"><div class="wall"></div><div class="stars"></div>${RIDGE(FAR, "far")}${RIDGE(NEAR, "near")}<div class="floor"></div><div class="aura"></div><div class="road"></div>
+    this.shadowRoot.innerHTML = `<style>${CSS}${NEON_CSS}</style><ha-card><div class="wrap">
+      <section class="stage enter"><div class="wall"></div><div class="stars"></div>${RIDGE(FAR, "far")}${RIDGE(NEAR, "near")}${this._config.neon ? HEX : ""}<div class="floor"></div><div class="grid"></div><div class="tube"></div><div class="aura"></div><div class="road"></div>
         <div class="top"></div>
         <div class="nums"><div><strong>–</strong><small></small></div><div class="pct"></div></div>
         <div class="chips"></div>
         <div class="gap"></div>
-        ${image ? `<div class="car"><img alt="" src="${esc(image)}">${this._config.light_effects ? LIGHTS : ""}<div class="scan"></div></div>` : ""}
+        ${image ? `<div class="car">${this._config.neon ? `<div class="under"></div><img class="mirror" alt="" src="${esc(image)}">` : ""}<img alt="" src="${esc(image)}">${this._config.neon ? `<div class="spill" style="--img:url('${esc(encodeURI(image))}')"></div>` : ""}${this._config.light_effects ? LIGHTS : ""}<div class="scan"></div></div>` : ""}
         <div class="sky"></div>
         <div class="streak"><i></i></div>
         <div class="base"><div class="bar" role="img"><div class="fill" style="width:0"></div><div class="mark" hidden></div></div><div class="stat"></div></div>
@@ -347,6 +432,23 @@ class Ev9Card extends HTMLElement {
     this._built = true;
   }
   _q(sel) { return this.shadowRoot.querySelector(sel); }
+  _neonPick() { return this._config.neon ? store.get("neon") || this._config.neon : "off"; }
+  _neonOn() { return this._neonPick() !== "off"; }
+  // Colors only. Nothing here is sent to the car.
+  _neon(mood) {
+    const wrap = this._q(".wrap"), id = this._neonPick(), on = id !== "off";
+    wrap.classList.toggle("neo", on);
+    wrap.classList.toggle("rainbow", id === "rainbow");
+    if (!on) return;
+    const auto = { charging: ["#19ffa8", "#38d9ff"], low: ["#ff2d3f", "#ff8a24"], alert: ["#ff7a1a", "#ff2fa0"], warm: ["#ff6a1f", "#ffc04a"], cool: ["#38d9ff", "#8fb8ff"], calm: ["#ff2fa0", "#22e6ff"] };
+    const [a, b] = id === "auto" || !NEON.some((n) => n[0] === id) ? auto[mood] : NEON.find((n) => n[0] === id).slice(2);
+    wrap.style.setProperty("--n1", a); wrap.style.setProperty("--n2", b);
+  }
+  _show() {
+    this._play("show", 5200);
+    const wrap = this._q(".wrap"); wrap.classList.add("party");
+    clearTimeout(this._timers.party); this._timers.party = setTimeout(() => wrap.classList.remove("party"), 5200);
+  }
   // Only touches the page when something changed, so animations keep running.
   _set(sel, html) {
     if (this._parts[sel] === html) return;
@@ -431,6 +533,7 @@ class Ev9Card extends HTMLElement {
     on("moving", driving);
     on("busy", this._working());
     if (driving && sun === "night") on("lit", true);
+    this._neon(charging ? "charging" : pct !== null && pct <= 20 ? "low" : lock === "unlocked" || open.length ? "alert" : climateOn ? (warm ? "warm" : "cool") : "calm");
     this._weather(home && s.weather ? WET[s.weather.state] || "" : "");
 
     const when = known(s.updated) ? new Date(s.updated.state) : null;
@@ -533,6 +636,10 @@ class Ev9Card extends HTMLElement {
       }).join("");
       tile("battery-charging-80", "Charge to", this._busy.limitAc ? "Sending…" : `Home limit is ${ac}%`, `<div class="seg">${p(80, "Daily")}${p(100, "Trip")}</div>${fine}<button class="link" data-a="more" aria-expanded="${!!this._more}">${this._more ? "Hide exact limits" : "Set exact limits"}</button>`, "wide");
     }
+    if (this._config.neon) {
+      const pick = this._neonPick();
+      tiles.push(`<div class="tile wide"><div class="head"><ha-icon icon="mdi:led-strip-variant"></ha-icon><div style="flex:1"><b>Neon</b><small>${pick === "auto" ? "Color follows the car" : pick === "off" ? "Classic studio look" : NEON.find((n) => n[0] === pick)?.[1] || "On"}</small></div>${pick === "off" ? "" : '<button data-a="show">Light show</button>'}</div><div class="paint">${NEON.map(([id, label, a, b]) => `<button class="sw ${id}" data-a="neon:${id}" aria-pressed="${pick === id}" style="--a:${a || "#888"};--b:${b || "#888"}"><i></i>${label}</button>`).join("")}</div></div>`);
+    }
     if (s.tires?.state === "on") tile("car-tire-alert", "Tire pressure warning", "Check all four tires", "", "alert wide");
     const v12 = num(s.battery12v);
     if (v12 !== null && v12 < 60) tile("car-battery", "12V battery is low", `${v12}%. Avoid waking the car until it has been driven or charged`, "", "alert wide");
@@ -610,6 +717,8 @@ class Ev9Card extends HTMLElement {
   _act(action) {
     const [what, dir] = action.split(":");
     const s = this._s;
+    if (what === "neon") { store.set("neon", dir); if (dir !== "off") this._play("enter", 2200); return this._draw(true); }
+    if (what === "show") return this._show();
     if (this._config.read_only) return;
     if (what === "more") { this._more = !this._more; return this._draw(); }
     if (what === "leave") { this._leave = +dir; store.set("leave", this._leave); return this._draw(); }

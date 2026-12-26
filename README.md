@@ -2,7 +2,7 @@
 
 One Home Assistant card for a Kia EV: range, battery, charging, climate, locks and open doors. It needs no other card plugins.
 
-**Version 0.6** adds exterior lighting that comes on at sunset and off at sunrise, seasonal string lights, and a sky with stars and the real moon phase. Version 0.5 gave the 3D house card real shadows, detailed furniture, trim, doors and railings. Version 0.4 added the card. Version 0.3 added one-tap actions and a scene that follows the real weather, time of day and what your car is doing.
+**Version 0.7** adds neon lighting with a color picker. Version 0.6 added exterior lighting that comes on at sunset and off at sunrise, seasonal string lights, and a sky with stars and the real moon phase. Version 0.5 gave the 3D house card real shadows, detailed furniture, trim, doors and railings. Version 0.4 added the card. Version 0.3 added one-tap actions and a scene that follows the real weather, time of day and what your car is doing.
 
 ## One-tap actions
 
@@ -36,6 +36,7 @@ The card finds your car by itself.
 | `name` | Name shown on the card |
 | `image` | Photo of your car. A PNG with a see-through background looks best |
 | `light_effects` | Lights up the headlights and windows. Made for a 1024 x 454 front view facing left |
+| `neon` | Neon lighting: `auto` (color follows the car), `miami`, `ice`, `violet`, `toxic`, `ember`, `rainbow` or `off`. Adds a color picker and a light show button. Leave it out for the plain studio look |
 | `weather` | Weather entity for the scene. Found automatically |
 | `seat_comfort` | Set to `false` to leave the seats out of Get ready |
 | `read_only` | Hides every control. Useful on a wall tablet kids can reach |
