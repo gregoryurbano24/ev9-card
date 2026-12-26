@@ -61,8 +61,9 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .batt{position:absolute;left:22px;right:22px;bottom:18px;height:10px;border-radius:6px;background:#ffffff1f}
 .batt i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--n2),var(--n1));box-shadow:0 0 14px var(--n1)}
 .side{display:grid;gap:12px;align-content:start}
+@container (min-width:621px) and (max-width:1320px){.days>div:nth-child(5){display:none}}
 /* retro digital dash */
-.dash .hero::after{background:linear-gradient(90deg,#000000d9 0,#00000070 30%,transparent 52%),linear-gradient(transparent 62%,#000)}
+.dash .hero::after{background:linear-gradient(90deg,#000000d9 0,#0000006b 21%,transparent 38%),linear-gradient(transparent 62%,#000)}
 ha-card.dash{background:#000}
 .dash .clock{display:flex;align-items:flex-end;gap:10px;text-shadow:none;margin:12px 0 14px}.dash .clock small{font-size:24px;line-height:1;margin:0;color:var(--n2);text-shadow:0 0 12px var(--n1)}
 .dash .car{background:radial-gradient(70% 62% at 62% 92%,color-mix(in srgb,var(--n1) 52%,#000),transparent 78%),#000;padding-top:36px;min-height:256px;border-radius:16px}
