@@ -1,6 +1,6 @@
 /* EV9 Card for Home Assistant. No other plugins needed.
  * Reads the vehicle from the "Kia Uvo / Hyundai Bluelink" (kia_uvo) integration. */
-const VERSION = "0.9.0";
+const VERSION = "0.10.0";
 const PLATFORM = "kia_uvo";
 const CONFIRM_MS = 5000;        // unlock must be tapped twice within this time
 const LIMIT_SEND_DELAY = 1500;  // several taps on a limit become one command
@@ -370,6 +370,7 @@ const NEON_CSS = `
 .paint .custom input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0}
 .paint .custom:focus-within{outline:3px solid #fff;outline-offset:2px}
 .tile .setrow .seg{min-width:190px}
+.voices{font:inherit;font-weight:600;font-size:15px;min-height:46px;width:210px;padding:0 12px;border:0;border-radius:10px;background:#241d1e;color:#f3f4f5}
 /* ---------- retro digital dash: works in any color ---------- */
 .scanbar,.voice{display:none}.say:empty{display:none}
 .dash .scanbar{display:flex;grid-column:1/-1;position:relative;z-index:3}
@@ -427,6 +428,16 @@ const RIDGE = (d, cls) => `<svg class="ridge ${cls}" viewBox="0 0 2400 100" pres
 const FAR = "M0 100V62C90 40 170 48 260 30S430 12 540 38 720 70 830 44 1040 26 1200 62V100Z";
 const NEAR = "M0 100V70L40 52 70 66 110 40 150 62 200 48 250 70 320 56 380 72 430 46 470 64 540 50 600 70 660 58 720 74 780 50 830 66 890 44 940 64 1000 54 1060 72 1130 56 1200 70V100Z";
 
+// Voices come from the phone, tablet or computer itself, so each device offers its own list.
+const MALE = { "en-GB": ["Daniel", "Arthur", "Oliver", "Jamie", "Ryan", "George", "Thomas", "UK English Male"], "en-US": ["Evan", "Aaron", "Nathan", "Guy", "David", "Mark", "Google US English"] };
+const FEMALE = /female|kate|serena|martha|stephanie|hazel|susan|sonia|libby|maisie|catherine|fiona|moira|samantha|zira|aria|jenny/i;
+const voices = () => { try { return (window.speechSynthesis?.getVoices() || []).filter((v) => /^en/i.test(v.lang)); } catch { return []; } };
+function voiceFor(pick) {
+  const all = voices(), code = (v) => v.lang.replace("_", "-"), exact = all.find((v) => v.voiceURI === pick); if (exact) return exact;
+  const want = pick === "us" ? "en-US" : "en-GB", mine = all.filter((v) => code(v) === want), best = (list) => list.find((v) => /premium/i.test(v.name + v.voiceURI)) || list.find((v) => /enhanced|natural|neural/i.test(v.name + v.voiceURI)) || list[0];
+  return best(mine.filter((v) => MALE[want].some((n) => v.name.includes(n)) && !/female/i.test(v.name))) || best(mine.filter((v) => !FEMALE.test(v.name))) || null;
+}
+
 class Ev9Card extends HTMLElement {
   static getStubConfig() { return {}; }
   static getConfigForm() {
@@ -471,6 +482,7 @@ class Ev9Card extends HTMLElement {
     });
     // "My color": show it live while choosing, remember it when done.
     for (const type of ["input", "change"]) this.shadowRoot.addEventListener(type, (e) => {
+      if (type === "change" && e.target.matches?.(".voices")) { store.set("voice", e.target.value); this._hush(); return; }
       if (!e.target.matches?.(".custom input")) return;
       store.set("custom", e.target.value); store.set("look", "custom");
       if (type === "change") this._draw(true); else this._neon(this._mood);
@@ -484,8 +496,11 @@ class Ev9Card extends HTMLElement {
     this._clock = setInterval(() => this._draw(true), 60000);
     this._tick = setInterval(() => this._countdown(), 1000);
     this._draw(true);
+    // Browsers load their voice list a moment late.
+    voices(); this._vc = () => this._built && this._draw(true); window.speechSynthesis?.addEventListener?.("voiceschanged", this._vc);
   }
   disconnectedCallback() {
+    window.speechSynthesis?.removeEventListener?.("voiceschanged", this._vc);
     clearInterval(this._clock);
     clearInterval(this._tick);
     Object.values(this._timers).forEach(clearTimeout);
@@ -573,19 +588,19 @@ class Ev9Card extends HTMLElement {
     const s = this._s, h = new Date().getHours(), who = (this._hass.user?.name || "").split(" ")[0], pct = num(s.battery), range = num(s.range), out = [];
     out.push(`Good ${h < 12 ? "morning" : h < 17 ? "afternoon" : "evening"}${who ? `, ${who}` : ""}.`);
     const when = known(s.updated) ? new Date(s.updated.state) : null, hrs = when ? Math.floor((Date.now() - when) / 3600000) : 0;
-    if (hrs >= 3) out.push(`My last report is ${hrs >= 48 ? `${Math.round(hrs / 24)} days` : `${hrs} hours`} old.`);
-    if (pct === null && range === null) out.push("I can't read my battery right now.");
-    else out.push(`${pct === null ? "" : `Battery is at ${Math.round(pct)} percent. `}${range === null ? "" : `That's about ${Math.round(range)} ${s.range.attributes.unit_of_measurement === "km" ? "kilometers" : "miles"} of range.`}`.trim());
+    if (hrs >= 3) out.push(`I should mention, my last report is ${hrs >= 48 ? `${Math.round(hrs / 24)} days` : `${hrs} hours`} old.`);
+    if (pct === null && range === null) out.push("I'm afraid I can't read my battery at the moment.");
+    else out.push(`${pct === null ? "" : `My battery is at ${Math.round(pct)} percent. `}${range === null ? "" : `That gives us about ${Math.round(range)} ${s.range.attributes.unit_of_measurement === "km" ? "kilometers" : "miles"} of range.`}`.trim());
     if (s.charging?.state === "on") { const left = duration(s.minutesLeft); out.push(`I'm charging${left ? `, with about ${left.replace("hr", "hours").replace("min", "minutes")} to go` : ""}.`); }
     else if (s.plugged?.state === "on") out.push("I'm plugged in.");
-    else if (pct !== null && pct <= 20) out.push("I need a charge soon.");
+    else if (pct !== null && pct <= 20) out.push("I would suggest a charge before long.");
     const open = s.openings.filter(([, e]) => e?.state === "on").map(([l]) => l.toLowerCase());
-    if (open.length) out.push(`Heads up. Still open: ${open.join(", ")}.`);
-    if (s.lock?.state === "unlocked") out.push("My doors are unlocked."); else if (s.lock?.state === "locked" && !open.length) out.push("I'm locked up tight.");
-    if (s.tires?.state === "on") out.push("Please check my tire pressure.");
+    if (open.length) out.push(`You may want to know these are still open: ${open.join(", ")}.`);
+    if (s.lock?.state === "unlocked") out.push("My doors are unlocked."); else if (s.lock?.state === "locked" && !open.length) out.push("All doors are locked and secure.");
+    if (s.tires?.state === "on") out.push("I recommend checking my tire pressure.");
     const t = s.weather?.temp ?? null, f = t === null ? null : s.weather.unit === "°C" ? t * 1.8 + 32 : t;
-    if (t !== null) out.push(`It's ${Math.round(t)} degrees outside.${f <= 40 && !this._climateOn && !this._config.read_only ? " Tap Get ready and I'll warm up the cabin." : ""}`);
-    out.push("Ready when you are.");
+    if (t !== null) out.push(`It's ${Math.round(t)} degrees outside.${f <= 40 && !this._climateOn && !this._config.read_only ? " Tap Get ready, and I shall warm the cabin." : ""}`);
+    out.push("Standing by.");
     return out;
   }
   _hush() {
@@ -606,9 +621,10 @@ class Ev9Card extends HTMLElement {
       await new Promise((done) => {
         const read = 500 + line.length * 60; let heard = false;
         if (!synth || !window.SpeechSynthesisUtterance) return setTimeout(done, read);
-        const u = this._utter = new SpeechSynthesisUtterance(line), all = synth.getVoices?.() || [];
-        const v = ["Evan", "Aaron", "Nathan", "Guy", "David", "Mark", "Google US English"].map((n) => all.find((x) => x.lang?.startsWith("en") && x.name.includes(n))).find(Boolean);
-        if (v) u.voice = v; u.lang = v?.lang || "en-US"; u.rate = 1; u.pitch = 0.85;
+        const u = this._utter = new SpeechSynthesisUtterance(line);
+        const pick = store.get("voice") || "uk", v = voiceFor(pick);
+        // With no match the phone is asked for its own default British (or American) voice.
+        if (v) u.voice = v; u.lang = v?.lang || (pick === "us" ? "en-US" : "en-GB"); u.rate = 0.97; u.pitch = 0.92;
         u.onstart = () => { heard = true; }; u.onend = done; u.onerror = () => setTimeout(done, heard ? 0 : read);
         synth.speak(u); setTimeout(() => { if (!heard) done(); }, Math.max(read, 2500)); setTimeout(done, 4000 + line.length * 130);
       });
@@ -809,7 +825,7 @@ const mine = store.get("custom") || "#ff1a1a", dash = look.dash(this._config.das
       const swatch = ([id, label, a, b]) => id === "custom"
         ? `<label class="sw custom" aria-pressed="${pick === id}" style="--a:${esc(bright(mine))};--k:${inkOn(bright(mine))}"><i></i>${label}<input type="color" value="${esc(mine)}" aria-label="Choose your own neon color"></label>`
         : `<button class="sw ${id}" data-a="neon:${id}" aria-pressed="${pick === id}" style="--a:${a || "#888"};--b:${b || "#888"}"><i></i>${label}</button>`;
-      const style = pick === "off" ? "" : `<div class="setrow"><span>Dash</span><div class="seg"><button data-a="dash:1" aria-pressed="${dash}">Retro</button><button data-a="dash:0" aria-pressed="${!dash}">Modern</button></div></div>`;
+      const style = pick === "off" ? "" : `<div class="setrow"><span>Dash</span><div class="seg"><button data-a="dash:1" aria-pressed="${dash}">Retro</button><button data-a="dash:0" aria-pressed="${!dash}">Modern</button></div></div>${window.speechSynthesis && dash ? `<label class="setrow"><span>Voice</span><select class="voices" aria-label="Voice">${[["uk", "British"], ["us", "American"], ...voices().map((v) => [v.voiceURI, `${v.name.replace(/^(Microsoft|Google) /, "").replace(/ - English.*$/, "")} (${v.lang.slice(-2)})`])].map(([id, n]) => `<option value="${esc(id)}" ${id === (store.get("voice") || "uk") ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>` : ""}`;
       tiles.push(`<div class="tile wide"><div class="head"><ha-icon icon="mdi:led-strip-variant"></ha-icon><div style="flex:1"><b>Neon</b><small>${pick === "auto" ? "Color follows the car" : pick === "off" ? "Classic studio look" : NEON.find((n) => n[0] === pick)?.[1] || "On"}</small></div>${pick === "off" ? "" : '<button data-a="show">Light show</button>'}</div><div class="paint">${NEON.map(swatch).join("")}</div>${style}</div>`);
     }
     if (s.tires?.state === "on") tile("car-tire-alert", "Tire pressure warning", "Check all four tires", "", "alert wide");
