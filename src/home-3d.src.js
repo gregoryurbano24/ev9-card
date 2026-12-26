@@ -25,7 +25,7 @@ button{font:inherit;font-weight:600;color:inherit;border:0;border-radius:14px;mi
 button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .tabs button{flex:none;padding:0 11px;background:none;color:#c3c8cd}.tabs button[aria-pressed=true]{background:#f3f4f5;color:#141517}
 .chip{border-radius:99px;background:#0b0d10d9}
-.chip.live{background:#5fe3c8;color:#0c2a25}.chip.warn{background:#ff8a66;color:#2b0d03}
+.chip.ev{background:#000d;box-shadow:inset 0 0 0 1px var(--n1),0 0 16px -4px var(--n1);display:flex;align-items:center;gap:8px}.chip.ev::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--n1);box-shadow:0 0 9px 2px var(--n1)}.chip.live{background:#5fe3c8;color:#0c2a25}.chip.warn{background:#ff8a66;color:#2b0d03}
 .foot{position:absolute;left:12px;right:12px;bottom:12px;display:flex;gap:8px;justify-content:space-between;align-items:end;pointer-events:none;flex-wrap:wrap}
 .foot>*{pointer-events:auto}
 .foot .quiet{background:#0b0d10d9}
@@ -488,6 +488,11 @@ class Home3DCard extends HTMLElement {
     add(L, 2, W, 0, 2.1, paint); add(L * 0.66, 1.9, W * 0.9, 1.6, 3.95, dark); add(L * 0.62, 0.22, W * 0.86, 1.7, 4.98, paint); add(L * 0.98, 0.7, W * 1.02, 0, 1.2, dark);
     this._lampF = new THREE.MeshStandardMaterial({ color: "#fff", emissive: "#fff", emissiveIntensity: 0.4 });
     for (const s of [-1, 1]) { g.add(box(0.12, 1.1, 0.35, -L / 2 - 0.02, 2.3, s * (W / 2 - 0.35), this._lampF)); g.add(box(0.12, 1.3, 0.3, L / 2 + 0.02, 2.5, s * (W / 2 - 0.3), new THREE.MeshStandardMaterial({ color: "#a01818", emissive: "#ff2a1a", emissiveIntensity: 0.35 }))); for (const x of [-5, 4.9]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, 0.7, 24), dark); w.rotation.x = Math.PI / 2; w.position.set(x, 1.35, s * (W / 2 - 0.2)); g.add(w); } }
+    if (!this._lite) { // the sweeping light across the nose
+      this._eye = new THREE.Group(); const eye = new THREE.MeshBasicMaterial({ color: "#ff1a1a" }), strip = box(0.1, 0.22, W * 0.7, -L / 2 - 0.05, 2.75, 0, new THREE.MeshBasicMaterial({ color: "#2a0505" }));
+      this._eyeDot = box(0.14, 0.3, 1.3, -L / 2 - 0.07, 2.75, 0, eye); this._eyeHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this._glow, color: "#ff1a1a", blending: THREE.AdditiveBlending, transparent: true, opacity: 0.9, depthWrite: false }));
+      this._eyeHalo.scale.setScalar(5); this._eyeHalo.position.set(-L / 2 - 0.4, 2.75, 0); this._eyeHalo.raycast = () => {}; this._eye.add(strip, this._eyeDot, this._eyeHalo); g.add(this._eye);
+    }
     this._carGlow = new THREE.Mesh(new THREE.PlaneGeometry(26, 15), new THREE.MeshBasicMaterial({ map: this._glow, color: "#5fe3c8", blending: THREE.AdditiveBlending, transparent: true, opacity: 0, depthWrite: false }));
     this._carGlow.rotation.x = -Math.PI / 2; this._carGlow.position.y = 0.2; g.add(this._carGlow);
     g.position.set(this.X(c.at[0]), 0, this.Z(c.at[1])); g.rotation.y = c.turn || 0;
@@ -534,11 +539,14 @@ class Home3DCard extends HTMLElement {
   }
   _forget(id) { const b = this._bulbs[id]; for (const o of [b.fix, b.ball, b.hit, b.halo, b.pool]) o.removeFromParent(); this._pick = this._pick.filter((o) => o !== b.hit); delete this._bulbs[id]; }
   _kia(domain, key) { const e = Object.values(this._hass.entities).find((x) => x.platform === "kia_uvo" && x.translation_key === key && x.entity_id.startsWith(domain + ".")); return e && this._hass.states[e.entity_id]; }
+  // Same neon color as the car's own page.
+  _neonColor() { const L = window.ev9Look; return L ? L.colors(L.id())[0] : "#ff1a1a"; }
   _carSync() {
     if (!this._carG) return;
     const home = this._kia("device_tracker", "location")?.state;
     this._carHome = home === undefined || home === "home"; this._carG.visible = this._carHome;
     this._charging = this._kia("binary_sensor", "ev_battery_is_charging")?.state === "on";
+    if (this._eye) { const c = this._neonColor(); this._eye.visible = !window.ev9Look || window.ev9Look.id() !== "off"; this._eyeDot.material.color.set(c).lerp(new THREE.Color("#fff"), 0.25); this._eyeHalo.material.color.set(c); }
     this._lampF.emissiveIntensity = this._kia("lock", "door_lock")?.state === "unlocked" ? 3 : 0.3;
   }
   _light() {
@@ -562,7 +570,7 @@ class Home3DCard extends HTMLElement {
   _chrome() {
     const h = this._hass, chips = [];
     const pct = this._kia("sensor", "ev_battery_percentage"), lock = this._kia("lock", "door_lock");
-    if (pct && this._config.car_path) chips.push(`<button class="chip ${this._charging ? "live" : lock?.state === "unlocked" ? "warn" : ""}" data-a="car">EV9 ${Math.round(+pct.state) || "–"}%${this._charging ? ", charging" : lock?.state === "unlocked" ? ", unlocked" : ""}</button>`);
+    if (pct && this._config.car_path) chips.push(`<button class="chip ${this._charging ? "live" : lock?.state === "unlocked" ? "warn" : "ev"}" style="--n1:${this._neonColor()}" data-a="car">EV9 ${Math.round(+pct.state) || "–"}%${this._charging ? ", charging" : lock?.state === "unlocked" ? ", unlocked" : ""}</button>`);
     if (this._motion.length) chips.push(`<button class="chip" data-a="more" data-v="${esc(this._motion[0].entity_id)}">Motion: ${esc((h.areas[h.entities[this._motion[0].entity_id]?.area_id || h.devices[h.entities[this._motion[0].entity_id]?.device_id]?.area_id]?.name) || "somewhere")}</button>`);
     this._html(".chips", chips.join(""));
     const ids = this._viewLights(), on = ids.filter((id) => h.states[id]?.state === "on").length;
@@ -692,6 +700,7 @@ class Home3DCard extends HTMLElement {
       if (!this._scene || document.hidden) return;
       if (this._fly) { const f = this._fly; f.t = still ? 1 : Math.min(1, f.t + dt / (f.slow || 1.1)); const k = smooth(f.t); this._cam.position.lerpVectors(f.p0, f.p1, k); this._ctl.target.lerpVectors(f.a0, f.a1, k); if (f.t >= 1) this._fly = null; this._dirty = 2; }
       for (const g of Object.values(this._groups)) if (Math.abs(g.position.y - g.userData.to) > 0.02) { g.position.y = still ? g.userData.to : lerp(g.position.y, g.userData.to, 1 - Math.exp(-dt * 6)); this._r.shadowMap.needsUpdate = true; this._dirty = 2; }
+      if (this._eye?.visible && this._carHome && this._view !== "outside" && !still && this._groups[this._house.car.floor]?.visible) { const z = Math.sin(now / 420) * 1.75; this._eyeDot.position.z = z; this._eyeHalo.position.z = z; this._dirty = Math.max(this._dirty, 1); }
       if (this._charging && this._carG?.visible && !still) { this._carGlow.material.opacity = 0.35 + 0.25 * Math.sin(now / 500); this._dirty = Math.max(this._dirty, 1); } else if (this._carGlow) this._carGlow.material.opacity = this._charging ? 0.5 : 0;
       const E = this._ext; if (E && this._view === "outside") { if (E.k !== E.to) this._extSet(still ? E.to : E.to > E.k ? Math.min(1, E.k + dt / 2.2) : Math.max(0, E.k - dt / 2.2), now / 1000); else if (E.k === 1 && !still && now - (E.tw || 0) > 220 && E.seasons.some((q) => q.g.visible && q.im)) { E.tw = now; this._extSet(1, now / 1000); } }
       this._ctl.update(); if (this._view === "outside" && this._cam.position.y < 4) this._cam.position.y = 4;
