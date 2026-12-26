@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { Kit, BUILD } from "./furn.js";
+import { buildCar, buildCharging } from "./cars.js";
 import { freeAfterUpload, lean, plant, season, yardUniforms, groundMaterial, concrete, mulch, horizon } from "./yard.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -44,6 +45,7 @@ input[type=range]{width:100%;height:44px;accent-color:#ffc46b;margin:0}
 :host([scene]) .bar,:host([scene]) .foot,:host([scene]) .sheet,:host([scene]) .labels{display:none!important}
 :host([scene]) canvas{touch-action:auto;cursor:pointer}
 .wide{text-transform:none}@container (max-width:640px){.quiet.wide{display:none}}
+.cartag{position:absolute;left:0;top:0;pointer-events:none;display:grid;gap:1px;padding:7px 13px 8px;border-radius:12px;background:#04100ce0;color:#fff;font-size:14px;line-height:1.25;white-space:nowrap;box-shadow:inset 0 0 0 1px var(--e),0 0 20px -3px var(--e)}.cartag[hidden]{display:none}.cartag b{font-weight:650;color:color-mix(in srgb,var(--e) 55%,#fff)}.cartag span{color:#dfe7e4}
 .poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 .err{color:#ffb7a5;font-size:14px}.err:empty{display:none}
 @container (max-width:560px){.tabs button{padding:0 11px;font-size:14px}.sheet{bottom:64px}}
@@ -202,7 +204,7 @@ class Home3DCard extends HTMLElement {
   }
   _q(s) { return this.shadowRoot.querySelector(s); }
   _tabs() {
-    const views = [["outside", "Outside"], ...(this._house.views?.back ? [["back", "Backyard"]] : []), ...[...this._house.floors].sort((a, b) => b.level - a.level).map((f) => [f.id, f.name]), ["all", "All floors"]];
+    const views = [["outside", "Outside"], ...(this._house.views?.drive ? [["drive", "Driveway"]] : []), ...(this._house.views?.back ? [["back", "Backyard"]] : []), ...[...this._house.floors].sort((a, b) => b.level - a.level).map((f) => [f.id, f.name]), ["all", "All floors"]];
     this._q(".tabs").innerHTML = views.map(([id, n]) => `<button data-a="view" data-v="${id}" aria-pressed="${this._view === id}">${esc(n)}</button>`).join("");
   }
 
@@ -235,6 +237,7 @@ class Home3DCard extends HTMLElement {
     if (this._lite) for (const f of H.floors) { this._groups[f.id] = new THREE.Group(); for (const r of f.rooms) this._rooms[r.id] = { ...r, fid: f.id, tiles: [], c: new THREE.Vector3() }; }
     else for (const f of H.floors) this._stub(f);
     this._exterior(H.exterior);
+    this._car();
     const el = r.domElement; let down; if (this._lite) { this._ctl.enabled = false; el.style.touchAction = "auto"; }
     el.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY, performance.now()]; if (this._edit) this._grab(e); });
     el.addEventListener("pointermove", (e) => { if (this._drag) this._move(e); });
@@ -253,14 +256,14 @@ class Home3DCard extends HTMLElement {
   }
   _dispose() {
     this._ro?.disconnect(); this._io?.disconnect(); this._off = false; this._ctl?.dispose();
-    this._scene?.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); o.shadow?.dispose?.(); for (const m of [o.material].flat()) { m?.map?.dispose(); m?.alphaMap?.dispose(); m?.dispose?.(); } });
+    this._scene?.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); o.shadow?.dispose?.(); for (const m of [o.material].flat()) { m?.map?.dispose(); m?.alphaMap?.dispose(); m?.emissiveMap?.dispose(); m?.dispose?.(); } });
     if (this._r) { this._r.dispose(); this._r.forceContextLoss(); this._r.domElement.remove(); }
     for (const m of Object.values(this._mats || {})) if (m?.isMaterial) { m.map?.dispose(); m.dispose(); }
     this._mats = this._kit = this._glow = null; this._pick = []; this._panes = []; this._w = this._h = 0; this._watch = null; this._shKey = null; if (this._scene) mem.set("open", null);
-    this._env?.dispose(); this._skyEnv?.dispose(); this._skyEnv = this._glass = this._skyKey = this._yu = null; this._strands = []; this._screens = null; this._ext = this._sky = null;
+    this._env?.dispose(); this._skyEnv?.dispose(); this._skyEnv = this._glass = this._skyKey = this._yu = null; this._strands = []; this._screens = null; this._cars = this._carG = this._ev = this._evc = this._eye = this._pad = null; this._others = []; this._tag?.remove(); this._tag = null; this._ext = this._sky = null;
     this._r = this._scene = this._ctl = this._env = null;
   }
-  _isOut() { return this._view === "outside" || this._view === "back"; }
+  _isOut() { return ["outside", "back", "drive"].includes(this._view); }
   X(x) { return x - this._cx; } Z(y) { return y - this._cy; }
 
   _shapes(list) { // [[outer ring, hole, ...], ...] with rings as flat x,y lists in feet
@@ -274,7 +277,7 @@ class Home3DCard extends HTMLElement {
   }
   _need(v) {
     if (this._lite || this._isOut()) return; let made = 0;
-    for (const f of this._house.floors) if ((v === "all" || v === f.id) && !this._groups[f.id].userData.built) { this._groups[f.id].userData.built = 1; this._floor(f); if (this._house.car?.floor === f.id) this._car(); made = 1; }
+    for (const f of this._house.floors) if ((v === "all" || v === f.id) && !this._groups[f.id].userData.built) { this._groups[f.id].userData.built = 1; this._floor(f); made = 1; }
     if (made) { this._watch = null; if (this._hass) this._sync(true); }
   }
   _floor(f) {
@@ -435,7 +438,9 @@ class Home3DCard extends HTMLElement {
       for (let i = 0; i < n; i++) { g.add(box(pw - 0.35, w.h, 0.2, (i - (n - 1) / 2) * pw, 0, 0.12, pane)); if (!w.color) g.add(box(pw - 0.35, 0.18, 0.08, (i - (n - 1) / 2) * pw, 0, 0.26, M.trim)); }
       if (w.arch) { const rim = new THREE.Mesh(new THREE.CircleGeometry(w.w / 2 + 0.35, 24, 0, Math.PI), M.trim), a = new THREE.Mesh(new THREE.CircleGeometry(w.w / 2 - 0.15, 24, 0, Math.PI), pane); rim.position.set(0, w.h / 2, 0.16); a.position.set(0, w.h / 2, 0.24); g.add(rim, a); }
       if (w.shutters) for (const s of [-1, 1]) g.add(box(1.3, w.h + 0.3, 0.25, s * (w.w / 2 + 1.15), 0, 0.05, M.shutter));
-      if (w.lines) for (let i = 1; i < w.lines; i++) g.add(box(w.w - 0.4, 0.12, 0.05, 0, -w.h / 2 + (w.h * i) / w.lines, 0.25, M.shutter));
+      if (w.color === "garage") { // raised panels with a row of small windows on top
+        const cols = Math.round(w.w / 2); pane.map = canvasTex(cols * 128, 512, (g, W, H) => { g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); for (let r = 0; r < 4; r++) for (let i = 0; i < cols; i++) { const x = i * 128 + 10, y = r * 128 + 14; if (!r) { g.fillStyle = "#1a222b"; g.fillRect(x, y + 22, 108, 60); g.fillStyle = "#d8d8d8"; for (const k of [27, 54, 81]) g.fillRect(x + k - 2, y + 22, 4, 60); g.fillRect(x, y + 50, 108, 4); g.strokeStyle = "#cfcfcf"; g.lineWidth = 5; g.strokeRect(x, y + 22, 108, 60); } else { g.fillStyle = "#8f8f8f"; g.fillRect(x, y, 108, 98); g.fillStyle = "#f4f4f4"; g.fillRect(x + 3, y + 4, 105, 94); g.fillStyle = "#c6c6c6"; g.fillRect(x + 14, y + 14, 80, 70); g.fillStyle = "#fbfbfb"; g.fillRect(x + 17, y + 18, 77, 66); } } g.fillStyle = "#6a6a6a"; for (let r = 1; r < 4; r++) g.fillRect(0, r * 128 - 2, W, 5); }, 1); pane.map.repeat.set(1 / (pw - 0.35), 1 / w.h); pane.color.multiplyScalar(1.25); pane.needsUpdate = true;
+      } else if (w.lines) for (let i = 1; i < w.lines; i++) g.add(box(w.w - 0.4, 0.12, 0.05, 0, -w.h / 2 + (w.h * i) / w.lines, 0.25, M.shutter));
       const y = w.z + w.h / 2, f = w.f;
       if (f === "front") g.position.set(X(w.at), y, Z(w.p) + 0.1); else if (f === "back") { g.position.set(X(w.at), y, Z(w.p) - 0.1); g.rotation.y = Math.PI; }
       else if (f === "right") { g.position.set(X(w.p) + 0.1, y, Z(w.at)); g.rotation.y = Math.PI / 2; } else { g.position.set(X(w.p) - 0.1, y, Z(w.at)); g.rotation.y = -Math.PI / 2; }
@@ -548,7 +553,7 @@ class Home3DCard extends HTMLElement {
     if (!this._glass || !this._sky || !this._isOut()) return; const el = this._sunNow().el, key = `${Math.round(el / (Math.abs(el) < 12 ? 2 : 6))}|${this._sky.u.cov.value}`; if (key === this._skyKey) return; this._skyKey = key;
     const sc = new THREE.Scene(), g = new THREE.Mesh(new THREE.CircleGeometry(400, 24), new THREE.MeshBasicMaterial({ color: this._sky.u.low.value.clone().multiplyScalar(0.28) })), d = new THREE.Mesh(this._sky.dome.geometry, this._sky.dome.material); g.rotation.x = -Math.PI / 2; g.position.y = -4; sc.add(d, g);
     const pm = new THREE.PMREMGenerator(this._r), t = pm.fromScene(sc, 0, 1, 900); pm.dispose(); this._skyEnv?.dispose(); this._skyEnv = t; g.geometry.dispose(); g.material.dispose();
-    for (const m of this._glass) { m.envMap = t.texture; m.envMapIntensity = 1; m.needsUpdate = true; }
+    for (const m of this._glass) { m.envMap = t.texture; if (!m.emissiveMap) m.envMapIntensity = 1; m.needsUpdate = true; }
   }
   /* what time of day the outside view shows: the real sun, or a preview */
   _sunNow() {
@@ -571,25 +576,33 @@ class Home3DCard extends HTMLElement {
 
   /* ---------- the car ---------- */
   _car() {
-    const c = this._house.car; if (!c) return;
-    const g = new THREE.Group(), paint = new THREE.MeshStandardMaterial({ color: c.color || "#3b3d40", metalness: 0.15, roughness: 0.35 }), dark = new THREE.MeshStandardMaterial({ color: "#0d0f11", roughness: 0.25, metalness: 0.4 });
-    const L = 16.4, W = 6.5;
-    const add = (l, h, w, x, y, m) => { const b = box(l, h, w, x, y, 0, m); g.add(b); return b; };
-    add(L, 2, W, 0, 2.1, paint); add(L * 0.66, 1.9, W * 0.9, 1.6, 3.95, dark); add(L * 0.62, 0.22, W * 0.86, 1.7, 4.98, paint); add(L * 0.98, 0.7, W * 1.02, 0, 1.2, dark);
-    this._lampF = new THREE.MeshStandardMaterial({ color: "#fff", emissive: "#fff", emissiveIntensity: 0.4 });
-    for (const s of [-1, 1]) { g.add(box(0.12, 1.1, 0.35, -L / 2 - 0.02, 2.3, s * (W / 2 - 0.35), this._lampF)); g.add(box(0.12, 1.3, 0.3, L / 2 + 0.02, 2.5, s * (W / 2 - 0.3), new THREE.MeshStandardMaterial({ color: "#a01818", emissive: "#ff2a1a", emissiveIntensity: 0.35 }))); for (const x of [-5, 4.9]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, 0.7, 24), dark); w.rotation.x = Math.PI / 2; w.position.set(x, 1.35, s * (W / 2 - 0.2)); g.add(w); } }
-    if (!this._lite) { // the sweeping light across the nose
-      this._eye = new THREE.Group(); const eye = new THREE.MeshBasicMaterial({ color: "#ff1a1a" }), strip = box(0.1, 0.22, W * 0.7, -L / 2 - 0.05, 2.75, 0, new THREE.MeshBasicMaterial({ color: "#2a0505" }));
-      this._eyeDot = box(0.14, 0.3, 1.3, -L / 2 - 0.07, 2.75, 0, eye); this._eyeHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this._glow, color: "#ff1a1a", blending: THREE.AdditiveBlending, transparent: true, opacity: 0.9, depthWrite: false }));
-      this._eyeHalo.scale.setScalar(5); this._eyeHalo.position.set(-L / 2 - 0.4, 2.75, 0); this._eyeHalo.raycast = () => {}; this._eye.add(strip, this._eyeDot, this._eyeHalo); g.add(this._eye);
+    const c = this._house.car; if (!c) return; const root = this._cars = new THREE.Group(), gy = (x, y) => this._ground(x, y) + 0.12; this._scene.add(root);
+    const place = (o) => { const q = buildCar(o, this._glow); q.g.position.set(this.X(o.at[0]), gy(...o.at), this.Z(o.at[1])); q.g.rotation.y = o.turn || 0; q.g.traverse((m) => { if (m.isMesh && !m.userData.soft) m.castShadow = m.receiveShadow = true; }); (this._glass ||= []).push(...q.shiny); root.add(q.g); return q; };
+    const ev = this._ev = place({ model: "ev9", ...c }), L = ev.m.L, W = ev.m.W, g = this._carG = ev.g; this._gy = gy(...c.at);
+    this._others = (this._house.cars || []).map((o) => ({ ...place(o), entity: o.entity }));
+    const hit = new THREE.Mesh(new THREE.BoxGeometry(L, 6, W), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 3; hit.userData = { car: 1 }; g.add(hit); this._pick.push(hit);
+    // the sweeping light across the nose
+    this._eye = new THREE.Group(); const strip = box(0.05, 0.13, W * 0.62, -L / 2 - 0.03, 3.02, 0, new THREE.MeshBasicMaterial({ color: "#2a0505" }));
+    this._eyeDot = box(0.09, 0.17, 1.15, -L / 2 - 0.05, 3.02, 0, new THREE.MeshBasicMaterial({ color: "#ff1a1a" })); this._eyeHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this._glow, color: "#ff1a1a", blending: THREE.AdditiveBlending, transparent: true, opacity: 0.8, depthWrite: false }));
+    this._eyeHalo.scale.setScalar(3.6); this._eyeHalo.position.set(-L / 2 - 0.4, 3.02, 0); this._eyeHalo.raycast = () => {}; this._eye.add(strip, this._eyeDot, this._eyeHalo); g.add(this._eye);
+    const q = this._house.charger;
+    if (q) {
+      const p = new THREE.Vector3(ev.m.port[0], ev.m.port[1], -W / 2).applyAxisAngle(new THREE.Vector3(0, 1, 0), c.turn || 0).add(g.position);
+      this._evc = buildCharging({ car: ev, plug: p.toArray(), wall: [this.X(q.wall[0]), q.wall[2] + this._gy, this.Z(q.wall[1])], door: [this.X(q.door[0]), this.Z(q.door[1])], ground: this._gy, inside: this._gy }); root.add(this._evc.out, this._evc.idle, this._evc.box);
     }
-    this._carGlow = new THREE.Mesh(new THREE.PlaneGeometry(26, 15), new THREE.MeshBasicMaterial({ map: this._glow, color: "#5fe3c8", blending: THREE.AdditiveBlending, transparent: true, opacity: 0, depthWrite: false }));
-    this._carGlow.rotation.x = -Math.PI / 2; this._carGlow.position.y = 0.2; g.add(this._carGlow);
-    g.position.set(this.X(c.at[0]), 0, this.Z(c.at[1])); g.rotation.y = c.turn || 0;
-    g.traverse((o) => { if (o.isMesh) { o.castShadow = o !== this._carGlow; o.receiveShadow = true; o.userData = { car: 1 }; this._pick.push(o); } });
-    this._groups[c.floor].add(g); this._carG = g;
+    // seen with a floor plan, the cars need a piece of driveway to stand on
+    const d = this._house.exterior?.paths?.[0]?.r; if (d) { this._pad = new THREE.Mesh(new THREE.PlaneGeometry(d[2] - d[0], d[3] - d[1]), new THREE.MeshStandardMaterial({ color: "#6b6a67", roughness: 0.95 })); this._pad.rotation.x = -Math.PI / 2; this._pad.position.set(this.X((d[0] + d[2]) / 2), this._gy - 0.04, this.Z((d[1] + d[3]) / 2)); this._pad.receiveShadow = true; root.add(this._pad); }
+    const t = this._tag = document.createElement("div"); t.className = "cartag"; t.hidden = true; this._q("ha-card").append(t);
   }
-
+  /* What the car and the wall charger say. The charger answers faster, so it wins when it is connected. */
+  _evse() {
+    const h = this._hass, num = (s) => (s && !isNaN(parseFloat(s.state)) ? parseFloat(s.state) : null), kia = (d, k) => this._kia(d, k), pct = num(kia("sensor", "ev_battery_percentage"));
+    const cp = Object.values(h.entities).filter((e) => e.platform === "chargepoint").map((e) => h.states[e.entity_id]).filter(Boolean), of = (end) => cp.find((s) => s.entity_id.endsWith(end) && !["unknown", "unavailable"].includes(s.state));
+    let on = kia("binary_sensor", "ev_battery_is_charging")?.state === "on", plug = on || kia("binary_sensor", "ev_battery_is_plugged_in")?.state === "on", kw = num(kia("sensor", "ev_charging_power")), left = on ? num(kia("sensor", "ev_estimated_current_charge_duration")) : null, miles = null;
+    const cable = of("_charging_cable"), st = of("_charging_status"); if (cable) { plug = /^plugged/i.test(cable.state); const p = num(of("_power_output")); on = plug && (/^charging/i.test(st?.state || "") || p > 0.2); if (p !== null) kw = p; miles = num(of("_miles_added")); if (!on) left = null; }
+    if (this._tryc) return { on: true, plug: true, pct: pct ?? 72, kw: 9.1, left: 95, miles: null };
+    return { on, plug, pct, kw, left, miles };
+  }
   /* ---------- live data ---------- */
   _lightsIn(area) {
     const h = this._hass; if (!area) return [];
@@ -602,7 +615,7 @@ class Home3DCard extends HTMLElement {
     const h = this._hass, H = this._house;
     // Most updates have nothing to do with this picture, so compare only what is drawn here.
     const count = Object.keys(h.states).length;
-    if (!this._watch || this._ents !== h.entities || this._count !== count) { this._watch = Object.keys(h.states).filter((id) => /^(light|media_player|lock|sun|device_tracker|weather)\./.test(id) || /motion|occupancy|ev_battery|ev_charg/.test(id)); this._count = count; this._ents = h.entities; force = true; }
+    if (!this._watch || this._ents !== h.entities || this._count !== count) { this._watch = Object.keys(h.states).filter((id) => /^(light|media_player|lock|sun|device_tracker|weather)\./.test(id) || /motion|occupancy|ev_battery|ev_charg|estimated_charge/.test(id) || h.entities[id]?.platform === "chargepoint"); this._count = count; this._ents = h.entities; force = true; }
     if (!force && this._seen && this._watch.every((id) => h.states[id] === this._seen[id])) return;
     this._seen = {}; let sig = ""; for (const id of this._watch) { const q = this._seen[id] = h.states[id]; if (!q) continue; const t = q.attributes; sig += id + q.state + (id.startsWith("light.") ? `${t.brightness}${t.rgb_color}${t.effect || ""}` : id.startsWith("sun.") ? Math.round(t.elevation * 2) + "/" + Math.round(t.azimuth / 2) : id.startsWith("weather.") ? t.wind_speed : "") + ";"; }
     if (sig === this._sig && !force) return;
@@ -633,7 +646,7 @@ class Home3DCard extends HTMLElement {
   }
   // Shadows are the most expensive part, so they are redrawn only when something that casts or lights them moves.
   _shade() {
-    const p = this._sun.position, key = this._isOut() ? `${this._view}|${Math.round(p.x / 3)},${Math.round(p.y / 3)},${Math.round(p.z / 3)}` : `${this._view}|${this._carHome}|${Object.values(this._rooms).map((r) => (r.fid === this._view && r.on ? `${Math.round(r.lamp?.position.x)},${Math.round(r.lamp?.position.z)}` : "")).join()}`;
+    const p = this._sun.position, key = this._isOut() ? `${this._view}|${this._carHome}|${Math.round(p.x / 3)},${Math.round(p.y / 3)},${Math.round(p.z / 3)}` : `${this._view}|${this._carHome}|${Object.values(this._rooms).map((r) => (r.fid === this._view && r.on ? `${Math.round(r.lamp?.position.x)},${Math.round(r.lamp?.position.z)}` : "")).join()}`;
     if (key !== this._shKey) { this._shKey = key; this._r.shadowMap.needsUpdate = true; }
   }
   _forget(id) { const b = this._bulbs[id]; for (const o of [b.fix, b.ball, b.hit, b.halo, b.pool]) o.removeFromParent(); this._pick = this._pick.filter((o) => o !== b.hit); delete this._bulbs[id]; }
@@ -642,11 +655,17 @@ class Home3DCard extends HTMLElement {
   _neonColor() { const L = window.ev9Look; return L ? L.colors(L.id())[0] : "#ff1a1a"; }
   _carSync() {
     if (!this._carG) return;
-    const home = this._kia("device_tracker", "location")?.state;
-    this._carHome = home === undefined || home === "home"; this._carG.visible = this._carHome;
-    this._charging = this._kia("binary_sensor", "ev_battery_is_charging")?.state === "on";
-    if (this._eye) { const c = this._neonColor(); this._eye.visible = !window.ev9Look || window.ev9Look.id() !== "off"; this._eyeDot.material.color.set(c).lerp(new THREE.Color("#fff"), 0.25); this._eyeHalo.material.color.set(c); }
-    this._lampF.emissiveIntensity = this._kia("lock", "door_lock")?.state === "unlocked" ? 3 : 0.3;
+    const home = this._kia("device_tracker", "location")?.state, e = this._es = this._evse(), was = this._charging;
+    this._carHome = home === undefined || home === "home" || !!this._tryc; this._carG.visible = this._carHome; this._charging = e.on && this._carHome;
+    for (const o of this._others) if (o.entity) { const st = this._hass.states[o.entity]?.state; o.g.visible = st === undefined || ["home", "on", "unknown", "unavailable"].includes(st); }
+    const c = this._neonColor(), q = this._evc; this._eye.visible = !window.ev9Look || window.ev9Look.id() !== "off"; this._eyeDot.material.color.set(c).lerp(new THREE.Color("#fff"), 0.25); this._eyeHalo.material.color.set(c);
+    if (q) {
+      const plug = e.plug && this._carHome, col = new THREE.Color(this._charging ? this._house.charger.color || "#2cf5a0" : "#8fc7ff"); q.out.visible = plug; q.idle.visible = !plug;
+      q.U.col.value.copy(col); q.U.a.value = this._charging ? 1 : 0.38; q.U.run.value = this._charging ? 1 : 0; q.U.pct.value = Math.min(1, Math.max(0.01, (e.pct ?? 50) / 100)); q.led.color.set(this._charging ? col : plug ? "#8fc7ff" : "#3f5a74"); this._ev.U.cC.value.copy(col); this._ev.U.cA.value = this._charging ? 1 : 0;
+      const time = e.left > 0 ? `${e.left >= 60 ? Math.floor(e.left / 60) + " hr " : ""}${Math.round(e.left % 60)} min left` : "";
+      this._tag.innerHTML = plug ? `<b>${this._charging ? "Charging" : "Plugged in"}${e.pct === null ? "" : ` ${Math.round(e.pct)}%`}</b>${this._charging ? `<span>${[e.kw > 0.1 ? `${e.kw.toFixed(1)} kW` : "", time, e.miles >= 1 ? `${Math.round(e.miles)} miles added` : ""].filter(Boolean).join(", ")}</span>` : ""}` : ""; this._tag.style.setProperty("--e", "#" + col.getHexString());
+    }
+    if (was !== this._charging) this._dirty = 2;
   }
   _light() {
     const now = this._sunNow(), el = now.el, az = (now.az * Math.PI) / 180; this._extSync();
@@ -669,6 +688,7 @@ class Home3DCard extends HTMLElement {
       u.cov.value = cov; u.lit.value.set("#26304c").lerp(new THREE.Color("#ffffff"), day).lerp(new THREE.Color("#ffb98a"), gold * 0.75).multiplyScalar(1 - 0.22 * dull); u.shade.value.set("#10172b").lerp(new THREE.Color("#a9bccd"), day).lerp(new THREE.Color("#8d6f86"), gold * 0.6).multiplyScalar(1 - 0.2 * dull);
       this._sky.stars.material.opacity *= 1 - 0.75 * cov; this._sky.moon.material.opacity *= 1 - 0.7 * dull; this._reflect(); }
     this._yardSync();
+    if (this._ev) { const open = this._hass && this._kia("lock", "door_lock")?.state === "unlocked", q = inside ? 0.12 : lerp(0.42, 0.08, day); this._ev.paint.emissiveIntensity = open ? 1.7 : this._charging ? 0.8 : q; for (const o of this._others) o.paint.emissiveIntensity = q * 0.7; for (const o of [this._ev, ...this._others]) for (const m of o.shiny) m.envMapIntensity = inside ? 2.4 : lerp(0.55, 1.15, day); }
   }
   _chrome() {
     const h = this._hass, chips = [];
@@ -681,7 +701,7 @@ class Home3DCard extends HTMLElement {
     if (this._view === "back" && yard.length) this._html(".left", `<button class="quiet" data-a="yard">${lit ? "Turn off the floodlights" : "Turn on the floodlights"}</button>`);
     else this._html(".left", this._edit ? `<button class="quiet">Drag each light to its spot</button>` : on ? `<button class="quiet" data-a="alloff">${on} light${on > 1 ? "s" : ""} on. Turn off</button>` : `<button class="quiet" disabled>All lights off</button>`);
     const canEdit = h.user?.is_admin && !(this._isOut() || this._view === "all");
-    if (this._isOut() && this._ext) { this._html(".right", `<button class="quiet" data-a="peek">${this._peek ? "Back to live" : this._sunNow().down ? "See by day" : "See at night"}</button><button class="quiet wide" data-a="detail">Detail: ${mem.get("detail") || "auto"}</button>`); return; }
+    if (this._isOut() && this._ext) { const tr = this._view === "drive" && this._evc && (this._tryc || !this._es?.plug) ? `<button class="quiet" data-a="tryc">${this._tryc ? "End preview" : "Preview charging"}</button>` : ""; this._html(".right", `${tr}<button class="quiet" data-a="peek">${this._peek ? "Back to live" : this._sunNow().down ? "See by day" : "See at night"}</button><button class="quiet wide" data-a="detail">Detail: ${mem.get("detail") || "auto"}</button>`); return; }
     this._html(".right", canEdit ? `<button class="quiet" data-a="edit">${this._edit ? "Done" : "Move lights"}</button>` : "");
   }
   _html(sel, html) { const el = this._q(sel); if (el && el._h !== html) { el._h = html; el.innerHTML = html; } }
@@ -713,7 +733,7 @@ class Home3DCard extends HTMLElement {
   _act(a, v) {
     if (!this._scene) { this._wake(); if (!this._scene) return; }
     const r = this._rooms[this._sel];
-    if (a === "view") { this._view = v; this._peek = null; this._sel = null; this._edit = false; this._applyView(); }
+    if (a === "view") { this._view = v; this._peek = null; if (this._tryc) { this._tryc = false; this._carSync(); } this._sel = null; this._edit = false; this._applyView(); }
     else if (a === "close") { this._sel = null; this._sheet(); }
     else if (a === "room") this._call(r.on ? "turn_off" : "turn_on", r.ids);
     else if (a === "lamp") this._call("toggle", [v]);
@@ -726,6 +746,7 @@ class Home3DCard extends HTMLElement {
     else if (a === "car") { history.pushState(null, "", this._config.car_path); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }
     else if (a === "more") this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: v } }));
     else if (a === "yard") { const ids = this._strands.map((q) => q.entity).filter((id) => this._hass.states[id] && this._hass.states[id].state !== "unavailable"), lit = ids.filter((id) => this._hass.states[id].state === "on"); this._call(lit.length ? "turn_off" : "turn_on", lit.length ? lit : ids); }
+    else if (a === "tryc") { this._tryc = !this._tryc; this._sync(true); }
     else if (a === "detail") { const o = [null, "high", "medium", "light"], v2 = o[(o.indexOf(mem.get("detail")) + 1) % 4]; mem.set("detail", v2); if (!v2) { mem.set("auto", null); mem.set("cut", null); } this._lost = 0; this._eased = false; this._sleep(); this._wake(); }
     else if (a === "edit") { this._edit = !this._edit; this._sel = null; this._sheet(); this._chrome(); this._dirty = 2; }
   }
@@ -735,6 +756,9 @@ class Home3DCard extends HTMLElement {
     const v = this._view, out = this._isOut(), floors = [...this._house.floors].sort((a, b) => a.level - b.level);
     this._out.visible = out; if (this._ctl) this._ctl.maxPolarAngle = out ? 1.6 : 1.45;
     this._need(v);
+    if (this._cars) { // outside they stand on the driveway, with a floor plan they stand beside the garage
+      const fl = this._groups[this._house.car.floor]; (out ? this._scene : fl).add(this._cars); this._cars.position.y = out ? 0 : -this._gy; if (this._pad) this._pad.visible = !out;
+    }
     floors.forEach((f, i) => { const g = this._groups[f.id]; g.visible = v === "all" || v === f.id; g.userData.to = v === "all" ? (i - (floors.length - 1) / 2) * LV.gap : 0; g.position.y = now || v !== "all" ? g.userData.to : 0; });
     this._r.shadowMap.needsUpdate = true;
     for (const g of Object.values(this._groups)) g.traverse((o) => { if (o.userData.well) o.visible = v !== "all"; });
@@ -761,6 +785,8 @@ class Home3DCard extends HTMLElement {
     if (this._lite) { this.dispatchEvent(new CustomEvent("scene-tap", { bubbles: true, composed: true })); return; }
     if (this._edit) return;
     if (this._view === "back") { const id = this._hit(e)?.object.userData.strand; if (id) this._call("toggle", [id]); return; }
+    if (this._isOut() && this._hit(e)?.object.userData.car) { if (this._view === "drive") this._act("car"); else this._act("view", this._house.views?.drive ? "drive" : this._house.enter || this._house.floors[0].id); return; }
+    if (this._view === "drive") return;
     if (this._view === "outside") { this._act("view", this._house.enter || this._house.floors[0].id); return; }
     const u = this._hit(e)?.object.userData;
     if (!u) { this._sel = null; this._sheet(); return; }
@@ -783,6 +809,10 @@ class Home3DCard extends HTMLElement {
       (f.lights ||= {})[b.id] = b.p; this._house.floors.find((x) => x.id === f.id).lights = f.lights; this._key = JSON.stringify(mine.house);
       await this._hass.callWS({ type: "lovelace/config/save", url_path, config: c });
     } catch (e) { this._html(".left", `<button class="quiet">Could not save: ${esc(e?.message || e)}</button>`); }
+  }
+  _drawTag() {
+    const t = this._tag; if (!t) return; const show = this._isOut() && this._view !== "back" && this._evc?.out.visible; if (t.hidden === show) t.hidden = !show; if (!show) return;
+    const v = this._carG.position.clone(); v.y += 8.2; v.project(this._cam); const c = this._r.domElement; const hw = (t._w = t.offsetWidth || t._w || 0) / 2 + 10; t.style.transform = `translate(${Math.min(c.clientWidth - hw, Math.max(hw, ((v.x + 1) / 2) * c.clientWidth))}px,${((1 - v.y) / 2) * c.clientHeight}px) translate(-50%,-100%)`; t.style.opacity = v.z > 1 || Math.abs(v.x) > 1.25 ? 0 : 1;
   }
   _labelSet() {
     const box = this._q(".labels"); box.innerHTML = ""; this._labels = {};
@@ -812,13 +842,14 @@ class Home3DCard extends HTMLElement {
       const idle = this._lv.rest > 0 && now - (this._touched || 0) > this._lv.rest;
       if (this._fly) { const f = this._fly; f.t = still ? 1 : Math.min(1, f.t + dt / (f.slow || 1.1)); const k = smooth(f.t); this._cam.position.lerpVectors(f.p0, f.p1, k); this._ctl.target.lerpVectors(f.a0, f.a1, k); if (f.t >= 1) this._fly = null; this._dirty = 2; }
       for (const g of Object.values(this._groups)) if (Math.abs(g.position.y - g.userData.to) > 0.02) { g.position.y = still ? g.userData.to : lerp(g.position.y, g.userData.to, 1 - Math.exp(-dt * 6)); this._r.shadowMap.needsUpdate = true; this._dirty = 2; }
-      if (this._eye?.visible && this._carHome && !this._isOut() && !still && !idle && now - (this._ey || 0) > this._lv.sway * 0.75 && this._groups[this._house.car.floor]?.visible) { this._ey = now; const z = Math.sin(now / 420) * 1.75; this._eyeDot.position.z = z; this._eyeHalo.position.z = z; this._dirty = Math.max(this._dirty, 1); }
-      if (this._charging && this._carG?.visible && !still && !idle && this._groups[this._house.car.floor].visible) { this._carGlow.material.opacity = 0.35 + 0.25 * Math.sin(now / 500); this._dirty = Math.max(this._dirty, 1); } else if (this._carGlow) this._carGlow.material.opacity = this._charging ? 0.5 : 0;
+      if (this._eye?.visible && this._carHome && !this._lite && this._view !== "back" && !still && !idle && now - (this._ey || 0) > (this._lv.sway || 60) * 0.75 && (this._isOut() || this._groups[this._house.car.floor]?.visible)) { this._ey = now; const z = Math.sin(now / 420) * 1.75; this._eyeDot.position.z = z; this._eyeHalo.position.z = z; this._dirty = Math.max(this._dirty, 1); }
+// Charging: light runs along the cable and around the car. Slower on the home page and when nobody is touching the screen.
+      if (this._charging && this._evc && !still && this._view !== "back" && (this._isOut() || this._groups[this._house.car.floor].visible) && now - (this._ch || 0) > (idle ? 800 : this._lite ? 100 : this._lv.sway || 100)) { this._ch = now; this._evc.U.t.value = this._ev.U.cT.value = (now / 1000) % 3600; this._dirty = Math.max(this._dirty, 1); }
       const E = this._ext; if (E && this._isOut()) { if (E.k !== E.to) this._extSet(still ? E.to : E.to > E.k ? Math.min(1, E.k + dt / 2.2) : Math.max(0, E.k - dt / 2.2), now / 1000); else if (E.k === 1 && !still && now - (E.tw || 0) > (idle ? 4 : 1) * this._lv.twinkle && E.seasons.some((q) => q.g.visible && q.im)) { E.tw = now; this._extSet(1, now / 1000); } }
       if (!this._lite && !still && !idle && this._lv.sway && this._isOut() && this._yu && now - (this._sw || 0) > this._lv.sway) { this._sw = now; const w = Object.values(this._hass?.states || {}).find((q) => q.entity_id.startsWith("weather."))?.attributes.wind_speed ?? 5; this._yu.yT.value = now / 1000; this._yu.yW.value = 0.35 + Math.min(1.5, w / 14); this._dirty = Math.max(this._dirty, 1); }
       this._ctl.update(); if (this._isOut() && this._cam.position.y < 3) this._cam.position.y = 3;
       if (this._dirty > 0) {
-        this._dirty--; this._r.render(this._scene, this._cam); if (!this._isOut()) this._drawLabels();
+        this._dirty--; this._r.render(this._scene, this._cam); if (!this._isOut()) this._drawLabels(); this._drawTag();
         if (this._poster) { this._poster.remove(); this._poster = null; }
         // Still struggling after a warm-up: lower the sharpness a step rather than stutter.
         if (dt > 0) { this._drawn++; if (this._drawn > 40 && this._last && now - this._last < 400) { this._avg = lerp(this._avg || 16, now - this._last, 0.05); if (this._avg > 110 && !this._eased) { this._eased = true; const pr = Math.max(1, this._r.getPixelRatio() * 0.72); this._r.setPixelRatio(pr); this._r.setSize(this._w, this._h, false); this._dirty = 1; } } this._last = now; }
