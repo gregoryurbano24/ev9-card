@@ -5,7 +5,8 @@ const ok = (s) => s && !["unknown", "unavailable", ""].includes(s.state);
 const WX = { "clear-night": ["weather-night", "Clear"], cloudy: ["weather-cloudy", "Cloudy"], fog: ["weather-fog", "Foggy"], hail: ["weather-hail", "Hail"], lightning: ["weather-lightning", "Storms"], "lightning-rainy": ["weather-lightning-rainy", "Storms"], partlycloudy: ["weather-partly-cloudy", "Partly cloudy"], pouring: ["weather-pouring", "Heavy rain"], rainy: ["weather-rainy", "Rain"], snowy: ["weather-snowy", "Snow"], "snowy-rainy": ["weather-snowy-rainy", "Sleet"], sunny: ["weather-sunny", "Sunny"], windy: ["weather-windy", "Windy"], "windy-variant": ["weather-windy-variant", "Windy"], exceptional: ["alert", "Alert"] };
 
 const CSS = `
-:host{display:block;container-type:inline-size;--p:#ff2fa0;--c:#22e6ff}
+:host{display:block;container-type:inline-size}
+ha-card{--n1:#ff1a1a;--n2:#ff5a40}
 *{box-sizing:border-box;min-width:0}
 ha-card{display:block;border:0;border-radius:0;overflow:hidden;background:#07070c;color:#f4f5f8;font-size:15px;min-height:calc(100dvh - var(--header-height,56px))}
 button,a{font:inherit;color:inherit;text-decoration:none;cursor:pointer}
@@ -18,18 +19,18 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .hero.day::after{background:linear-gradient(90deg,#0b2340b8 0,#0b234066 28%,transparent 50%),linear-gradient(transparent 70%,#07070c)}
 .hi{position:absolute;left:32px;top:26px;max-width:56%;pointer-events:none}
 .hi h1{margin:0;font-size:22px;font-weight:600}
-.clock{font-size:104px;line-height:1;font-weight:600;letter-spacing:-.035em;font-variant-numeric:tabular-nums;margin:6px 0 4px;text-shadow:0 0 5px #fff8,0 0 18px var(--p),0 0 52px var(--p)}
+.clock{font-size:104px;line-height:1;font-weight:600;letter-spacing:-.035em;font-variant-numeric:tabular-nums;margin:6px 0 4px;text-shadow:0 0 5px #fff8,0 0 18px var(--n1),0 0 52px var(--n1)}
 .clock small{font-size:.32em;letter-spacing:0;margin-left:.18em;font-weight:600}
 .date{font-size:18px;font-weight:500;color:#e2e5ee}
 .wx{display:flex;align-items:center;gap:12px;margin-top:20px;font-size:17px}
-.wx ha-icon{--mdc-icon-size:38px;width:38px;height:38px;color:var(--c);filter:drop-shadow(0 0 9px var(--c))}
+.wx ha-icon{--mdc-icon-size:38px;width:38px;height:38px;color:var(--n2);filter:drop-shadow(0 0 9px var(--n2))}
 .wx b{font-size:32px;font-weight:600;font-variant-numeric:tabular-nums}
 .days{position:absolute;left:22px;bottom:78px;display:flex;gap:2px;pointer-events:none;text-shadow:0 1px 5px #000a}
 .days div{display:grid;justify-items:center;gap:4px;width:58px;font-size:14px;color:#dfe3ee}
 .days ha-icon{--mdc-icon-size:24px;width:24px;height:24px;color:#fff}.days b{color:#fff;font-weight:600;font-variant-numeric:tabular-nums}
 .pills{position:absolute;left:32px;right:32px;bottom:18px;display:flex;flex-wrap:wrap;gap:8px}
 .pill{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:99px;background:#0a0c16d9;box-shadow:inset 0 0 0 1px #ffffff2b;font-weight:600}
-.pill ha-icon{--mdc-icon-size:20px;width:20px;height:20px;color:var(--c)}
+.pill ha-icon{--mdc-icon-size:20px;width:20px;height:20px;color:var(--n2)}
 .pill.sure{background:#d9442f;box-shadow:none}.pill.sure ha-icon{color:#fff}
 .body{display:grid;gap:26px;padding:18px 32px 40px}
 .floor h2{display:flex;align-items:center;gap:12px;margin:0 0 10px;font-size:18px;font-weight:600}
@@ -52,17 +53,28 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .sw ha-icon{--mdc-icon-size:22px;width:22px;height:22px;color:#aeb4c3}
 .on .sw{background:#fff;box-shadow:0 0 16px var(--l)}.on .sw ha-icon{color:#14151c}
 .sw:active,.pill:active{transform:scale(.95)}
-.car{position:relative;display:block;overflow:hidden;border-radius:26px;min-height:240px;padding:20px 22px;isolation:isolate;background:radial-gradient(80% 90% at 62% 105%,color-mix(in srgb,var(--p) 48%,#0b0b14),#0d0d16 70%);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--p) 45%,transparent)}
-.car.chg{--p:#19ffa8;--c:#38d9ff}.car.low{--p:#ff2d3f;--c:#ff8a24}
+.car{position:relative;display:block;overflow:hidden;border-radius:26px;min-height:240px;padding:20px 22px;isolation:isolate;background:radial-gradient(80% 90% at 62% 105%,color-mix(in srgb,var(--n1) 48%,#0b0b14),#0d0d16 70%);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--n1) 45%,transparent)}
 .car h2{margin:0;font-size:16px;font-weight:600}
-.car strong{display:block;font-size:58px;line-height:1.02;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums;text-shadow:0 0 4px #fff9,0 0 15px var(--p),0 0 38px var(--p)}
+.car strong{display:block;font-size:58px;line-height:1.02;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums;text-shadow:0 0 4px #fff9,0 0 15px var(--n1),0 0 38px var(--n1)}
 .car p{margin:0;font-size:14px;color:#e4e6ee}
-.car img{-webkit-mask:linear-gradient(#000 88%,transparent 99%);mask:linear-gradient(#000 88%,transparent 99%);position:absolute;z-index:-1;right:-7%;bottom:28px;width:74%;filter:drop-shadow(0 0 2px var(--p)) drop-shadow(0 0 15px color-mix(in srgb,var(--p) 60%,transparent))}
+.car img{-webkit-mask:linear-gradient(#000 88%,transparent 99%);mask:linear-gradient(#000 88%,transparent 99%);position:absolute;z-index:-1;right:calc(-7% - 26px);bottom:28px;width:calc(74% + 52px);padding:26px 26px 0;filter:drop-shadow(0 0 2px var(--n1)) drop-shadow(0 0 15px color-mix(in srgb,var(--n1) 60%,transparent))}
 .batt{position:absolute;left:22px;right:22px;bottom:18px;height:10px;border-radius:6px;background:#ffffff1f}
-.batt i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--c),var(--p));box-shadow:0 0 14px var(--p)}
+.batt i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--n2),var(--n1));box-shadow:0 0 14px var(--n1)}
 .side{display:grid;gap:12px;align-content:start}
+/* retro digital dash */
+.dash .hero::after{background:linear-gradient(90deg,#000000d9 0,#00000070 30%,transparent 52%),linear-gradient(transparent 62%,#000)}
+ha-card.dash{background:#000}
+.dash .clock{display:flex;align-items:flex-end;gap:10px;text-shadow:none;margin:12px 0 14px}.dash .clock small{font-size:24px;line-height:1;margin:0;color:var(--n2);text-shadow:0 0 12px var(--n1)}
+.dash .car{background:radial-gradient(70% 62% at 62% 92%,color-mix(in srgb,var(--n1) 52%,#000),transparent 78%),#000;padding-top:36px;min-height:256px;border-radius:16px}
+.dash .car .scanbar{position:absolute;left:0;right:0;top:4px;padding:8px 20px;background:none;box-shadow:none}
+.dash .car strong{text-shadow:none;margin:8px 0 10px}
+.dash .batt{border-radius:0;height:12px;background:repeating-linear-gradient(90deg,color-mix(in srgb,var(--n1) 20%,#000) 0 7px,transparent 7px 10px)}
+.dash .batt i{border-radius:0;box-shadow:none;-webkit-mask:repeating-linear-gradient(90deg,#000 0 7px,transparent 7px 10px);mask:repeating-linear-gradient(90deg,#000 0 7px,transparent 7px 10px)}
+.dash .row{background:#0b0808}.dash .room{background:#0c0a0b}
+.open .scanbar{width:100%;padding:0;gap:3px;background:none;box-shadow:none}.open .scanbar i{height:5px}
+.garage{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--n1) 45%,transparent)}.garage .open ha-icon{color:var(--n2);filter:drop-shadow(0 0 7px var(--n1))}
 .row{display:flex;align-items:center;gap:14px;min-height:64px;width:100%;padding:12px 16px;border-radius:20px;background:#11121b;box-shadow:inset 0 0 0 1px #ffffff14;text-align:left}
-.row ha-icon{--mdc-icon-size:26px;width:26px;height:26px;color:var(--c);filter:drop-shadow(0 0 6px var(--c));flex:none}
+.row ha-icon{--mdc-icon-size:26px;width:26px;height:26px;color:var(--n2);filter:drop-shadow(0 0 6px var(--n2));flex:none}
 .row b{display:block;font-weight:600}.row small{display:block;font-size:14px;color:#b4bac8}
 .err{margin:0 32px;padding:12px 16px;border-radius:14px;background:#5a241b}.err:empty{display:none}
 @container (min-width:980px){.body{grid-template-columns:minmax(0,1fr) 350px;align-items:start}}
@@ -75,11 +87,14 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 `;
 
+// The colors and dash parts come from the EV9 card, so a choice made there shows up here too.
+const LOOK = () => window.ev9Look || { css: "", id: () => "red", dash: () => false, colors: () => ["#ff1a1a", "#ff5a40"], digits: String, scanner: () => "" };
+
 class HomeHubCard extends HTMLElement {
   static getStubConfig() { return {}; }
   static getConfigForm() {
-    return { schema: [{ name: "house_from", selector: { text: {} } }, { name: "house_path", selector: { text: {} } }, { name: "car_path", selector: { text: {} } }, { name: "car_image", selector: { image: { original: true } } }],
-      computeLabel: (s) => ({ house_from: "Dashboard that holds your 3D house (its address, such as home-3d)", house_path: "Page to open when the house is tapped", car_path: "Page to open when the car is tapped", car_image: "Photo of your car" })[s.name] };
+    return { schema: [{ name: "house_from", selector: { text: {} } }, { name: "house_path", selector: { text: {} } }, { name: "car_path", selector: { text: {} } }, { name: "car_image", selector: { image: { original: true } } }, { name: "neon", selector: { text: {} } }, { name: "dash", default: true, selector: { boolean: {} } }],
+      computeLabel: (s) => ({ house_from: "Dashboard that holds your 3D house (its address, such as home-3d)", house_path: "Page to open when the house is tapped", car_path: "Page to open when the car is tapped", car_image: "Photo of your car", neon: "Neon color: red, auto, miami, ice, violet, toxic, ember or rainbow (a color chosen on the EV9 page wins)", dash: "Retro digital dash" })[s.name] };
   }
   constructor() {
     super(); this.attachShadow({ mode: "open" }); this._p = {};
@@ -141,7 +156,7 @@ class HomeHubCard extends HTMLElement {
 
   /* ---------- drawing ---------- */
   _build() {
-    this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card><section class="hero"><div class="scene"></div><div class="hi"><h1></h1><div class="clock"></div><div class="date"></div><div class="wx"></div></div><div class="days"></div><div class="pills"></div></section><div class="err" role="alert"></div><div class="body"><div class="floors" style="display:grid;gap:26px"></div><div class="side"></div></div></ha-card>`;
+    this.shadowRoot.innerHTML = `<style>${LOOK().css}${CSS}</style><ha-card><section class="hero"><div class="scene"></div><div class="hi"><h1></h1><div class="clock"></div><div class="date"></div><div class="wx"></div></div><div class="days"></div><div class="pills"></div></section><div class="err" role="alert"></div><div class="body"><div class="floors" style="display:grid;gap:26px"></div><div class="side"></div></div></ha-card>`;
     this._built = true; this._scene = null; this._house();
   }
   _time() {
@@ -149,13 +164,16 @@ class HomeHubCard extends HTMLElement {
     const d = new Date(), hr = d.getHours(), who = (this._hass.user?.name || "").split(" ")[0]; this._q(".hero").classList.toggle("day", this._hass.states["sun.sun"]?.state === "above_horizon");
     const part = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).split(/\s/);
     this._set("h1", `Good ${hr < 5 ? "night" : hr < 12 ? "morning" : hr < 17 ? "afternoon" : hr < 21 ? "evening" : "night"}${who ? `, ${esc(who)}` : ""}`);
-    this._set(".clock", `${esc(part[0])}${part[1] ? `<small>${esc(part[1])}</small>` : ""}`);
+    this._set(".clock", `${this._dash ? `<span role="img" aria-label="${esc(part[0])}">${LOOK().digits(part[0])}</span>` : esc(part[0])}${part[1] ? `<small>${esc(part[1])}</small>` : ""}`);
     const sun = this._hass.states["sun.sun"], up = sun?.state === "above_horizon", next = sun?.attributes[up ? "next_setting" : "next_rising"];
     this._set(".date", `${d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}${next ? `<br>${up ? "Sunset" : "Sunrise"} ${new Date(next).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}`);
   }
   _draw() {
     if (!this._hass || !this._config || !this.isConnected) return;
     if (!this._built) this._build();
+    const L = LOOK(), look = L.id(this._config.neon), card = this._q("ha-card"), [n1, n2] = L.colors(look);
+    this._dash = look !== "off" && L.dash(this._config.dash); card.classList.toggle("dash", this._dash);
+    card.style.setProperty("--n1", n1); card.style.setProperty("--n2", n2);
     this._time();
     const h = this._hass, w = Object.values(h.states).find((s) => s.entity_id.startsWith("weather.") && ok(s));
     this._set(".wx", w ? `<ha-icon icon="mdi:${(WX[w.state] || ["thermometer"])[0]}"></ha-icon><b>${Math.round(w.attributes.temperature)}°</b><span>${(WX[w.state] || ["", w.state])[1]}</span>` : "");
@@ -179,7 +197,8 @@ class HomeHubCard extends HTMLElement {
     const side = [];
     if (car) {
       const km = car.range?.attributes.unit_of_measurement === "km", where = car.chg ? "Charging" : car.plug === "on" ? "Plugged in" : car.loc === "home" ? "At home" : car.loc === "not_home" ? "Out" : "";
-      side.push(`<a class="car ${car.chg ? "chg" : car.pct !== null && car.pct <= 20 ? "low" : ""}" href="${esc(this._config.car_path || "#")}" data-a="go" data-v="${esc(this._config.car_path || "")}"><h2>${esc(car.name)}</h2><strong>${ok(car.range) ? Math.round(+car.range.state) : "–"}</strong><p>${km ? "km" : "miles"} of range</p><p>${[car.pct === null ? "" : car.pct + "%", where].filter(Boolean).join(", ")}</p>${this._config.car_image ? `<img alt="" src="${esc(this._config.car_image)}">` : ""}<div class="batt"><i style="width:${car.pct ?? 0}%"></i></div></a>`);
+      const [a, b] = L.colors(look, car.chg ? "charging" : car.pct !== null && car.pct <= 20 ? "low" : car.lock === "unlocked" ? "alert" : "calm"), miles = ok(car.range) ? Math.round(+car.range.state) : "–";
+      side.push(`<a class="car" style="--n1:${a};--n2:${b}${car.chg ? ";--sp:3.8s" : ""}" href="${esc(this._config.car_path || "#")}" data-a="go" data-v="${esc(this._config.car_path || "")}">${this._dash ? L.scanner(22) : ""}<h2>${esc(car.name)}</h2><strong>${this._dash ? `<span role="img" aria-label="${miles}">${L.digits(miles)}</span>` : miles}</strong><p>${km ? "km" : "miles"} of range</p><p>${[car.pct === null ? "" : car.pct + "%", where].filter(Boolean).join(", ")}</p>${this._config.car_image ? `<img alt="" src="${esc(this._config.car_image)}">` : ""}<div class="batt"><i style="width:${car.pct ?? 0}%"></i></div></a>`);
     }
     const names = new Set();
     for (const r of all) for (const m of r.media) { if (names.size > 2 || names.has(r.area_id)) continue; names.add(r.area_id); const a = m.attributes; side.push(`<button class="row" data-a="more" data-v="${esc(m.entity_id)}"><ha-icon icon="mdi:${/tv/i.test(a.device_class || a.friendly_name) ? "television" : "speaker"}"></ha-icon><span><b>${esc(a.media_title || a.app_name || a.source || `${a.friendly_name || "Media"} is on`)}</b><small>${esc(r.name)}</small></span></button>`); }
@@ -194,9 +213,9 @@ class HomeHubCard extends HTMLElement {
   }
   _room(r, car) {
     const on = r.lights.filter((s) => s.state === "on"), n = r.lights.length, dead = n && r.lights.every((s) => s.state === "unavailable"), k = on.length ? on.reduce((t, s) => t + (s.attributes.brightness ?? 255) / 255, 0) / n : 0;
-    const mine = car && car.area === r.area_id;
+    const mine = car && car.area === r.area_id, here = mine && car.loc === "home";
     const text = on.length ? (on.length === n ? (n === 1 ? "On" : `All ${n} on`) : `${on.length} of ${n} on`) : dead ? "Not responding" : n ? "Lights off" : mine ? `${car.name} ${car.loc === "home" ? "is here" : "is out"}` : r.media.length ? "Playing" : r.move !== undefined ? (r.move ? "Motion now" : "No motion") : r.plays ? "Nothing playing" : "No lights yet";
-    return `<div class="room ${on.length ? "on" : ""}" style="--l:${this._mix(on)};--k:${(0.4 + k * 0.5).toFixed(2)}"><a class="open" href="/home/areas-${esc(r.area_id)}" data-a="go" data-v="/home/areas-${esc(r.area_id)}"><ha-icon icon="${esc(r.icon || "mdi:texture-box")}"></ha-icon><b>${esc(r.name)}</b><small>${esc(text)}</small><span class="tubes">${r.lights.map((s) => (s.state === "on" ? `<i class="lit" style="--b:rgb(${this._rgb(s).join()})"></i>` : "<i></i>")).join("")}</span></a>${n && !dead ? `<button class="sw" data-a="room" data-v="${esc(r.area_id)}" aria-pressed="${!!on.length}" aria-label="${on.length ? "Turn off" : "Turn on"} ${esc(r.name)} lights"><ha-icon icon="mdi:power"></ha-icon></button>` : ""}</div>`;
+    return `<div class="room ${on.length ? "on" : ""} ${here ? "garage" : ""}" style="--l:${this._mix(on)};--k:${(0.4 + k * 0.5).toFixed(2)}"><a class="open" href="/home/areas-${esc(r.area_id)}" data-a="go" data-v="/home/areas-${esc(r.area_id)}"><ha-icon icon="${esc(r.icon || "mdi:texture-box")}"></ha-icon><b>${esc(r.name)}</b><small>${esc(text)}</small>${here && !n && this._dash ? LOOK().scanner(14) : ""}<span class="tubes">${r.lights.map((s) => (s.state === "on" ? `<i class="lit" style="--b:rgb(${this._rgb(s).join()})"></i>` : "<i></i>")).join("")}</span></a>${n && !dead ? `<button class="sw" data-a="room" data-v="${esc(r.area_id)}" aria-pressed="${!!on.length}" aria-label="${on.length ? "Turn off" : "Turn on"} ${esc(r.name)} lights"><ha-icon icon="mdi:power"></ha-icon></button>` : ""}</div>`;
   }
 
   /* ---------- actions ---------- */

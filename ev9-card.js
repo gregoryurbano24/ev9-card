@@ -1,6 +1,6 @@
 /* EV9 Card for Home Assistant. No other plugins needed.
  * Reads the vehicle from the "Kia Uvo / Hyundai Bluelink" (kia_uvo) integration. */
-const VERSION = "0.8.1";
+const VERSION = "0.9.0";
 const PLATFORM = "kia_uvo";
 const CONFIRM_MS = 5000;        // unlock must be tapped twice within this time
 const LIMIT_SEND_DELAY = 1500;  // several taps on a limit become one command
@@ -232,8 +232,9 @@ button:disabled{opacity:.42;cursor:default}
 `;
 
 /* ---------- neon ---------- */
-// [id, name, color 1, color 2]. "auto" follows what the car is doing.
+// [id, name, color 1, color 2]. "auto" follows what the car is doing, "custom" is a color the viewer picks.
 const NEON = [
+  ["red", "Red", "#ff1a1a", "#ff5a40"],
   ["auto", "Auto", "", ""],
   ["miami", "Miami", "#ff2fa0", "#22e6ff"],
   ["ice", "Ice", "#38d9ff", "#7d7bff"],
@@ -241,10 +242,62 @@ const NEON = [
   ["toxic", "Toxic", "#8dff3a", "#19ffc2"],
   ["ember", "Ember", "#ff4a26", "#ffb224"],
   ["rainbow", "Rainbow", "#ff2fa0", "#22e6ff"],
+  ["custom", "My color", "", ""],
   ["off", "Off", "", ""],
 ];
+// What "auto" and "red" do when something is going on with the car.
+const MOODS = {
+  auto: { charging: ["#19ffa8", "#38d9ff"], low: ["#ff2d3f", "#ff8a24"], alert: ["#ff7a1a", "#ff2fa0"], warm: ["#ff6a1f", "#ffc04a"], cool: ["#38d9ff", "#8fb8ff"], calm: ["#ff2fa0", "#22e6ff"] },
+  red: { charging: ["#ff1a1a", "#ffb020"], low: ["#ff8a00", "#ff1a1a"], alert: ["#ff1a1a", "#ffb020"] },
+};
+const lum = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.04 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+// A dark pick would leave the numbers unreadable on black, so it is lightened until they are clear.
+const bright = (hex) => {
+  let c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); const top = Math.max(...c), out = (v) => "#" + v.map((x) => Math.round(x).toString(16).padStart(2, "0")).join("");
+  if (lum(hex) >= 0.17) return hex;
+  c = top < 12 ? [255, 255, 255] : c.map((v) => v * 255 / top); // same hue at full strength, then toward white if still needed
+  for (let k = 0; k <= 1; k += 0.06) { const h = out(c.map((v) => v + (255 - v) * k)); if (lum(h) >= 0.17) return h; }
+  return "#ffffff";
+};
+const inkOn = (hex) => (lum(hex) > 0.17 ? "#0b0710" : "#fff");
+// A 1980s style seven-segment number. Unlit segments stay faintly visible, like the real thing.
+const LIT = { 0: "abcdef", 1: "bc", 2: "abdeg", 3: "abcdg", 4: "bcfg", 5: "acdfg", 6: "acdefg", 7: "abc", 8: "abcdefg", 9: "abcdfg", "–": "g" };
+const BARS = { a: "M10 2H50L41 13H19Z", b: "M53 5V47L47 52 42 46V16Z", c: "M53 57V99L42 88V58L47 52Z", d: "M10 102H50L41 91H19Z", e: "M7 57V99L18 88V58L13 52Z", f: "M7 5V47L13 52 18 46V16Z", g: "M12 52 18 47H42L48 52 42 57H18Z" };
+const digits = (text) => {
+  let x = 14, out = "";
+  for (const ch of String(text)) {
+    if (ch === ":") { out += `<g class="lit" transform="translate(${x})"><path d="M4 30h11v11H4zM4 64h11v11H4z"/></g>`; x += 26; continue; }
+    out += `<g transform="translate(${x})">${Object.entries(BARS).map(([k, d]) => `<path class="${LIT[ch]?.includes(k) ? "lit" : ""}" d="${d}"/>`).join("")}</g>`; x += 64;
+  }
+  return `<svg class="seg7" viewBox="0 0 ${x + 2} 104" aria-hidden="true"><g transform="translate(6) skewX(-6)">${out}</g></svg>`;
+};
+// The sweeping light: every segment flashes once on the way out and once on the way back, then fades.
+const scanner = (n = 24) => `<div class="scanbar" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i style="--a:${(i / (n - 1) / 2 - 1).toFixed(4)};--b:${(-i / (n - 1) / 2).toFixed(4)}"></i>`).join("")}</div>`;
+const DASH_CSS = `
+.seg7{display:block;height:.8em;width:auto;overflow:visible;fill:var(--n1)}
+.seg7 path{opacity:.1}.seg7 .lit{opacity:1;fill:color-mix(in srgb,var(--n1) 84%,#fff)}.seg7 g.lit path{opacity:1}
+.seg7{filter:drop-shadow(0 0 7px color-mix(in srgb,var(--n1) 75%,transparent)) drop-shadow(0 0 26px color-mix(in srgb,var(--n1) 55%,transparent))}
+.scanbar{display:flex;gap:4px;padding:7px 8px;background:#000;box-shadow:inset 0 -1px 0 color-mix(in srgb,var(--n1) 35%,transparent)}
+.scanbar i{position:relative;flex:1;height:9px;border-radius:2px;background:color-mix(in srgb,var(--n1) 15%,#000)}
+.scanbar i::before,.scanbar i::after{content:"";position:absolute;inset:0;border-radius:2px;opacity:0;background:color-mix(in srgb,var(--n1) 78%,#fff);box-shadow:0 0 9px 1px var(--n1),0 0 24px 3px color-mix(in srgb,var(--n1) 70%,transparent);animation:sweep var(--sp,2.6s) calc(var(--sp,2.6s)*var(--a)) linear infinite}
+.scanbar i::after{animation-delay:calc(var(--sp,2.6s)*var(--b))}
+@keyframes sweep{0%{opacity:0}2%{opacity:1}7%{opacity:.8}28%,100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.scanbar i:nth-child(n+10):nth-child(-n+15)::before{opacity:.9}}
+`;
+// Shared with the home page and the 3D house, so one choice colors all of them. Colors only, nothing here reaches the car.
+const look = {
+  id: (fallback) => { const v = store.get("look") || fallback || "red"; return NEON.some((n) => n[0] === v) ? v : "red"; },
+  dash: (fallback) => store.get("dash") ?? fallback !== false,
+  colors(id, mood = "calm") {
+    if (id === "custom") { const a = bright(store.get("custom") || "#ff1a1a"); return [a, `color-mix(in srgb,${a} 60%,#fff)`]; }
+    if (id === "off") return ["#cfd6dc", "#cfd6dc"];
+    return MOODS[id]?.[mood] || MOODS[id]?.calm || NEON.find((n) => n[0] === id).slice(2);
+  },
+  digits, scanner, css: DASH_CSS,
+};
+window.ev9Look = look;
 // Registered so the browser can fade from one neon color to the next.
-for (const [name, v] of [["--n1", "#ff2fa0"], ["--n2", "#22e6ff"]]) try { window.CSS.registerProperty({ name, syntax: "<color>", inherits: true, initialValue: v }); } catch { /* already there, or not supported */ }
+for (const [name, v] of [["--n1", "#ff1a1a"], ["--n2", "#ff5a40"]]) try { window.CSS.registerProperty({ name, syntax: "<color>", inherits: true, initialValue: v }); } catch { /* already there, or not supported */ }
 const HEX = (() => {
   const R = 62, H = R * Math.sqrt(3), out = [];
   for (let c = 0; c < 12; c++) for (let r = 0; r < 5; r++) {
@@ -297,31 +350,78 @@ const NEON_CSS = `
 .neo .panel{background:#08080d}
 .neo .tile:not(.alert),.neo .quick button:not(.go):not(.hot){background:#12121b;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--n1) 42%,transparent),0 0 16px -7px var(--n1)}
 .neo .quick button:not(.go):not(.hot) ha-icon,.neo .tile:not(.alert) .head ha-icon{color:var(--n2);filter:drop-shadow(0 0 5px var(--n2))}
-.neo .quick .go{background:var(--n1);color:#0b0710;box-shadow:0 0 22px -3px var(--n1)}
+.neo .quick .go{background:var(--n1);color:var(--ink,#0b0710);box-shadow:0 0 22px -3px var(--n1)}
 .neo .seg{background:#08080d}.neo .tile:not(.alert) button:not(.go):not(.sure):not(.link):not(.sw):not([aria-pressed]){background:#23232f}
 .neo .seg button[aria-pressed=true]{background:var(--n2);color:#080b10}
 .neo .show .under{animation:party .8s linear infinite}.neo .show .hx{animation:hum .55s calc(var(--i)*-.12s) infinite}
+.neo.dash .show .grid{animation-duration:.35s}
 .neo .show .car>img:not(.mirror){animation:bob .5s ease-in-out infinite}
 .neo .show .lights{animation:hello 1.7s infinite}.neo .show .turn{animation:turn .8s infinite steps(2,jump-none)}
 .neo.party{animation:spectrum 1.8s linear infinite}
 @keyframes party{50%{opacity:.35;transform:scale(1.12,1.25)}}@keyframes bob{50%{transform:translateY(-3px)}}
-.paint{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.paint{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
 .paint .sw{display:flex;flex-direction:column;align-items:center;gap:6px;min-height:64px;padding:6px 0;background:none!important;box-shadow:none;font-size:13px;font-weight:500;color:#c9ccd6;border-radius:14px}
 .paint i{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,var(--a),var(--b))}
 .paint .sw[aria-pressed=true]{color:#fff;font-weight:600}.paint .sw[aria-pressed=true] i{box-shadow:0 0 0 3px #08080d,0 0 0 5px #fff}
 .paint .auto i{background:conic-gradient(#19ffc2,#38d9ff,#b44dff,#ff2fa0,#ffb224,#19ffc2)}
 .paint .rainbow i{background:conic-gradient(red,#ff0,#0f0,#0ff,#00f,#f0f,red)}
 .paint .off i{background:none;border:2px solid #8a8f98}
+.paint .custom{position:relative;cursor:pointer}.paint .custom i{display:grid;place-items:center;background:var(--a)}.paint .custom i::after{content:"+";font:600 20px/1 inherit;font-style:normal;color:var(--k)}
+.paint .custom input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0}
+.paint .custom:focus-within{outline:3px solid #fff;outline-offset:2px}
+.tile .setrow .seg{min-width:190px}
+/* ---------- retro digital dash: works in any color ---------- */
+.scanbar,.voice{display:none}.say:empty{display:none}
+.dash .scanbar{display:flex;grid-column:1/-1;position:relative;z-index:3}
+.dash.fast{--sp:.95s}.dash.slow{--sp:3.8s}
+.dash ha-card,.dash.wrap,.dash .stage,.dash .panel{background:#000}
+.dash .wall{background:radial-gradient(58% 60% at 54% 100%,color-mix(in srgb,var(--n1) 62%,#000) 0,color-mix(in srgb,var(--n1) 20%,#000) 42%,transparent 78%),#000}
+.dash .wall::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,#000 0 5px,transparent 5px 13px);-webkit-mask:linear-gradient(transparent 20%,#000);mask:linear-gradient(transparent 20%,#000);opacity:.8}
+.dash .hex{display:none}
+.dash .floor{background:linear-gradient(color-mix(in srgb,var(--n1) 26%,#000),#000 60%)}
+.dash .grid{background:linear-gradient(90deg,var(--n1) 0 2px,transparent 2px) 50% 0/74px 74px,linear-gradient(var(--n1) 0 2px,transparent 2px) 0 0/74px 74px;opacity:.62}
+.dash .tube{background:linear-gradient(90deg,transparent,var(--n1) 12%,#fff 50%,var(--n1) 88%,transparent)}
+.dash .base{background:linear-gradient(transparent,#000c 45%,#000)}
+.dash .nums{align-items:center}
+.dash .nums strong,.dash .nums .pct{text-shadow:none}.dash .nums strong{display:block;min-height:.8em;margin-bottom:8px}
+.dash .nums .pct{display:flex;align-items:flex-end;gap:4px;padding:0;font-size:46px;color:var(--n1)}.dash .pct .seg7{fill:var(--n2)}.dash .pct .seg7 .lit{fill:color-mix(in srgb,var(--n2) 88%,#fff)}.dash .pct small{font-size:20px;line-height:1;color:var(--n2);font-weight:600}
+.dash .enter .nums strong{animation:none}
+.dash .voice{display:grid;justify-items:center;gap:7px;padding:10px 12px 8px;border-radius:14px;background:#000;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--n1) 45%,transparent),0 0 22px -8px var(--n1);font-size:14px;color:#f3f4f5;line-height:1}
+.vb{display:flex;align-items:center;gap:5px;height:66px}
+.vb i{position:relative;width:14px;height:52px;background:repeating-linear-gradient(0deg,color-mix(in srgb,var(--n1) 17%,#000) 0 4px,transparent 4px 6px)}
+.vb i:nth-child(2){height:64px}
+.vb i::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,color-mix(in srgb,var(--n1) 82%,#fff) 0 4px,transparent 4px 6px);clip-path:inset(46% 0);filter:drop-shadow(0 0 4px var(--n1))}
+.talking .vb i::after{animation:talk .62s steps(9) infinite alternate}.talking .vb i:nth-child(2)::after{animation:talk2 .44s steps(9) infinite alternate}.talking .vb i:nth-child(3)::after{animation-delay:-.05s}
+.dash .enter .vb i::after{animation:talk 1s steps(9) 2}
+@keyframes talk{0%{clip-path:inset(44% 0)}30%{clip-path:inset(18% 0)}55%{clip-path:inset(38% 0)}80%{clip-path:inset(8% 0)}100%{clip-path:inset(28% 0)}}
+@keyframes talk2{0%{clip-path:inset(38% 0)}25%{clip-path:inset(4% 0)}50%{clip-path:inset(26% 0)}75%{clip-path:inset(0 0)}100%{clip-path:inset(14% 0)}}
+@container (min-width:820px){.dash .nums{align-items:flex-start}.vb{height:120px;gap:8px}.vb i{width:24px;height:94px}.vb i:nth-child(2){height:118px}.dash .voice{padding:16px 20px 12px;font-size:16px}.dash .nums .pct{font-size:84px}.dash .pct small{font-size:30px}.say{margin:16px 32px 0!important;font-size:19px!important}}
+.say{margin:12px 20px 0;padding:10px 14px;border-radius:10px;background:#000c;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--n1) 45%,transparent);font-size:16px;font-weight:500;line-height:1.35;color:color-mix(in srgb,var(--n1) 45%,#fff);text-shadow:0 0 12px var(--n1);max-width:520px}
+.dash .bar{height:18px;border-radius:0;box-shadow:none;background:repeating-linear-gradient(90deg,color-mix(in srgb,var(--n1) 17%,#000) 0 9px,transparent 9px 12px)}
+.dash .fill{border-radius:0;box-shadow:none;background:linear-gradient(90deg,var(--n2),var(--n1));-webkit-mask:repeating-linear-gradient(90deg,#000 0 9px,transparent 9px 12px);mask:repeating-linear-gradient(90deg,#000 0 9px,transparent 9px 12px);overflow:hidden}
+.dash .mark{top:-4px;bottom:-4px}
+.dash .tile:not(.alert),.dash .quick button:not(.go):not(.hot){background:#0b0808}
+.dash .quick button,.dash .tile,.dash .seg,.dash .seg button,.dash .ctl button{border-radius:10px}
+.dash .seg{background:#000;box-shadow:inset 0 0 0 1px #ffffff1c}
+.dash .tile:not(.alert) button:not(.go):not(.sure):not(.link):not(.sw):not([aria-pressed]){background:#241d1e}
+.dash .tile.alert{background:#2e1d00;box-shadow:inset 0 0 0 1px #ffb020}.dash .alert .head ha-icon{color:#ffb020}.dash .alert small{color:#ffe0a6}
+.dash .sure{background:#ffb020;color:#1c1100}
+.dash .tip{border-radius:10px}
+.eye{display:none}.dash .eye{display:block}
+.eye .run{animation:eye calc(var(--sp,2.6s)/2) ease-in-out infinite alternate}
+@keyframes eye{from{transform:translateX(0)}to{transform:translateX(104px)}}
+.eye .hot{fill:color-mix(in srgb,var(--n1) 45%,#fff)}.eye .red{fill:var(--n1)}
 `;
 
 // Light overlays drawn over the photo, in the photo's own coordinates (1024 x 454, facing left).
 const LIGHTS = `<svg viewBox="0 0 1024 454" preserveAspectRatio="none" aria-hidden="true">
 <defs><clipPath id="left"><path d="M-300 0H215V454H-300Z"/></clipPath><linearGradient id="heat" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".85"/></linearGradient><mask id="heatm"><path d="M250 90H870V195H250Z" fill="url(#heat)"/></mask>
-<radialGradient id="amber"><stop offset="0" stop-color="#ffc46b"/><stop offset=".4" stop-color="#ff9a1f" stop-opacity=".55"/><stop offset="1" stop-color="#ff9a1f" stop-opacity="0"/></radialGradient><radialGradient id="lamp"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".3" stop-color="#eaf3ff" stop-opacity=".5"/><stop offset="1" stop-color="#eaf3ff" stop-opacity="0"/></radialGradient></defs>
+<radialGradient id="eyeglow"><stop offset="0" style="stop-color:var(--n1)" stop-opacity=".85"/><stop offset=".35" style="stop-color:var(--n1)" stop-opacity=".32"/><stop offset="1" style="stop-color:var(--n1)" stop-opacity="0"/></radialGradient><radialGradient id="amber"><stop offset="0" stop-color="#ffc46b"/><stop offset=".4" stop-color="#ff9a1f" stop-opacity=".55"/><stop offset="1" stop-color="#ff9a1f" stop-opacity="0"/></radialGradient><radialGradient id="lamp"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".3" stop-color="#eaf3ff" stop-opacity=".5"/><stop offset="1" stop-color="#eaf3ff" stop-opacity="0"/></radialGradient></defs>
 <g class="cabin" style="mix-blend-mode:screen" fill-opacity=".8"><path mask="url(#heatm)" d="M539 106H617V190H494ZM634 109 742 119 754 189 637 190ZM754 121 853 137 808 189H771ZM275 181 380 105 520 93 437 180Z"/></g>
 <g class="lights" style="mix-blend-mode:screen"><ellipse cx="205" cy="272" rx="420" ry="62" fill="url(#lamp)" clip-path="url(#left)" opacity=".75"/>
 <circle cx="212" cy="260" r="120" fill="url(#lamp)"/>
 <g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round"><path d="M312 207 262 220 243 290 179 303" stroke-width="22" opacity=".2"/><path d="M312 207 262 220 243 290 179 303" stroke-width="12" opacity=".35"/><path d="M312 207 262 220 243 290 179 303" stroke-width="5"/></g></g>
+<g class="eye" style="mix-blend-mode:screen"><path d="M57 243.5 168 242.5V248L57 249Z" class="red" opacity=".35"/><g class="run"><circle cx="61" cy="246" r="58" fill="url(#eyeglow)"/><ellipse cx="61" cy="246" rx="30" ry="5" class="red"/><ellipse cx="61" cy="246" rx="15" ry="3" class="hot"/></g></g>
 <g class="turn" style="mix-blend-mode:screen"><circle cx="267" cy="238" r="70" fill="url(#amber)"/><path d="M272 222 262 262" stroke="#ffb347" stroke-width="12" stroke-linecap="round"/><circle cx="905" cy="235" r="50" fill="url(#amber)"/></g></svg>`;
 const RIDGE = (d, cls) => `<svg class="ridge ${cls}" viewBox="0 0 2400 100" preserveAspectRatio="none" aria-hidden="true" style="left:-100%"><path d="${d}"/><path transform="translate(1200)" d="${d}"/></svg>`;
 const FAR = "M0 100V62C90 40 170 48 260 30S430 12 540 38 720 70 830 44 1040 26 1200 62V100Z";
@@ -336,7 +436,8 @@ class Ev9Card extends HTMLElement {
         { name: "name", selector: { text: {} } },
         { name: "image", selector: { image: { original: true } } },
         { name: "light_effects", selector: { boolean: {} } },
-        { name: "neon", selector: { select: { mode: "dropdown", options: NEON.map(([value, label]) => ({ value, label })) } } },
+        { name: "neon", selector: { select: { mode: "dropdown", options: NEON.filter((n) => n[0] !== "custom").map(([value, label]) => ({ value, label })) } } },
+        { name: "dash", default: true, selector: { boolean: {} } },
         { name: "weather", selector: { entity: { domain: "weather" } } },
         { name: "seat_comfort", default: true, selector: { boolean: {} } },
         { name: "read_only", selector: { boolean: {} } },
@@ -347,6 +448,7 @@ class Ev9Card extends HTMLElement {
         image: "Photo of your car (a PNG with a see-through background looks best)",
         light_effects: "Light up the headlights and windows (photo must be the front view, facing left)",
         neon: "Neon lighting (adds a color picker to the card)",
+        dash: "Retro digital dash: scanner light, digital numbers and a voice (in any neon color)",
         weather: "Weather to show in the scene (found automatically)",
         seat_comfort: "Use heated and cooled front seats with Get ready",
         read_only: "Hide the controls (view only)",
@@ -367,6 +469,12 @@ class Ev9Card extends HTMLElement {
       const b = e.target.closest("button[data-a]");
       if (b && !b.disabled) this._act(b.dataset.a);
     });
+    // "My color": show it live while choosing, remember it when done.
+    for (const type of ["input", "change"]) this.shadowRoot.addEventListener(type, (e) => {
+      if (!e.target.matches?.(".custom input")) return;
+      store.set("custom", e.target.value); store.set("look", "custom");
+      if (type === "change") this._draw(true); else this._neon(this._mood);
+    });
   }
   setConfig(config) { this._config = config || {}; this._sig = null; this._built = false; this._draw(); }
   set hass(hass) { this._hass = hass; this._draw(); }
@@ -381,7 +489,7 @@ class Ev9Card extends HTMLElement {
     clearInterval(this._clock);
     clearInterval(this._tick);
     Object.values(this._timers).forEach(clearTimeout);
-    this._timers = {}; this._draft = {}; this._sure = false;
+    this._timers = {}; this._draft = {}; this._sure = false; this._hush();
   }
 
   _find() {
@@ -407,11 +515,11 @@ class Ev9Card extends HTMLElement {
 
   _build() {
     const image = this._config.image;
-    this.shadowRoot.innerHTML = `<style>${CSS}${NEON_CSS}</style><ha-card><div class="wrap">
+    this.shadowRoot.innerHTML = `<style>${CSS}${DASH_CSS}${NEON_CSS}</style><ha-card><div class="wrap">${this._config.neon ? scanner(40) : ""}
       <section class="stage enter"><div class="wall"></div><div class="stars"></div>${RIDGE(FAR, "far")}${RIDGE(NEAR, "near")}${this._config.neon ? HEX : ""}<div class="floor"></div><div class="grid"></div><div class="tube"></div><div class="aura"></div><div class="road"></div>
         <div class="top"></div>
-        <div class="nums"><div><strong>–</strong><small></small></div><div class="pct"></div></div>
-        <div class="chips"></div>
+        <div class="nums"><div><strong></strong><small></small></div>${this._config.neon ? `<button class="voice" data-a="talk"><span class="vb"><i></i><i></i><i></i></span><span class="vl">Talk</span></button>` : ""}<div class="pct"></div></div>
+        <div class="chips"></div><div class="say" role="status"></div>
         <div class="gap"></div>
         ${image ? `<div class="car">${this._config.neon ? `<div class="under"></div><img class="mirror" alt="" src="${esc(image)}">` : ""}<img alt="" src="${esc(image)}">${this._config.neon ? `<div class="spill" style="--img:url('${esc(encodeURI(image))}')"></div>` : ""}${this._config.light_effects ? LIGHTS : ""}<div class="scan"></div></div>` : ""}
         <div class="sky"></div>
@@ -432,22 +540,80 @@ class Ev9Card extends HTMLElement {
     this._built = true;
   }
   _q(sel) { return this.shadowRoot.querySelector(sel); }
-  _neonPick() { return this._config.neon ? store.get("neon") || this._config.neon : "off"; }
+  _neonPick() { return this._config.neon ? look.id(this._config.neon) : "off"; }
   _neonOn() { return this._neonPick() !== "off"; }
+  _dashOn() { return this._neonOn() && look.dash(this._config.dash); }
   // Colors only. Nothing here is sent to the car.
   _neon(mood) {
-    const wrap = this._q(".wrap"), id = this._neonPick(), on = id !== "off";
+    const wrap = this._q(".wrap"), id = this._neonPick(), on = id !== "off", dash = this._dashOn();
+    this._mood = mood;
     wrap.classList.toggle("neo", on);
+    wrap.classList.toggle("dash", dash);
     wrap.classList.toggle("rainbow", id === "rainbow");
+    // Numbers are drawn differently on the digital dash, so redraw them when that changes.
+    if (this._wasDash !== dash) { this._wasDash = dash; if (this._shown !== undefined) this._digits(this._shown); }
     if (!on) return;
-    const auto = { charging: ["#19ffa8", "#38d9ff"], low: ["#ff2d3f", "#ff8a24"], alert: ["#ff7a1a", "#ff2fa0"], warm: ["#ff6a1f", "#ffc04a"], cool: ["#38d9ff", "#8fb8ff"], calm: ["#ff2fa0", "#22e6ff"] };
-    const [a, b] = id === "auto" || !NEON.some((n) => n[0] === id) ? auto[mood] : NEON.find((n) => n[0] === id).slice(2);
-    wrap.style.setProperty("--n1", a); wrap.style.setProperty("--n2", b);
+    const [a, b] = look.colors(id, mood);
+    wrap.style.setProperty("--n1", a); wrap.style.setProperty("--n2", b); wrap.style.setProperty("--ink", inkOn(a));
   }
   _show() {
     this._play("show", 5200);
-    const wrap = this._q(".wrap"); wrap.classList.add("party");
-    clearTimeout(this._timers.party); this._timers.party = setTimeout(() => wrap.classList.remove("party"), 5200);
+    const wrap = this._q(".wrap"), mono = ["red", "custom"].includes(this._neonPick());
+    wrap.classList.add("fast"); if (!mono) wrap.classList.add("party");
+    clearTimeout(this._timers.party); this._timers.party = setTimeout(() => { wrap.classList.remove("party"); this._draw(true); }, 5200);
+  }
+  _digits(v) {
+    const el = this._q(".nums strong"), text = v === null || v === undefined ? "–" : String(v);
+    if (this._dashOn()) { el.innerHTML = digits(text); el.setAttribute("role", "img"); el.setAttribute("aria-label", text); }
+    else { el.textContent = text; el.removeAttribute("role"); el.removeAttribute("aria-label"); }
+  }
+
+  /* ---------- the voice: reads the dash aloud, sends nothing to the car ---------- */
+  _script() {
+    const s = this._s, h = new Date().getHours(), who = (this._hass.user?.name || "").split(" ")[0], pct = num(s.battery), range = num(s.range), out = [];
+    out.push(`Good ${h < 12 ? "morning" : h < 17 ? "afternoon" : "evening"}${who ? `, ${who}` : ""}.`);
+    const when = known(s.updated) ? new Date(s.updated.state) : null, hrs = when ? Math.floor((Date.now() - when) / 3600000) : 0;
+    if (hrs >= 3) out.push(`My last report is ${hrs >= 48 ? `${Math.round(hrs / 24)} days` : `${hrs} hours`} old.`);
+    if (pct === null && range === null) out.push("I can't read my battery right now.");
+    else out.push(`${pct === null ? "" : `Battery is at ${Math.round(pct)} percent. `}${range === null ? "" : `That's about ${Math.round(range)} ${s.range.attributes.unit_of_measurement === "km" ? "kilometers" : "miles"} of range.`}`.trim());
+    if (s.charging?.state === "on") { const left = duration(s.minutesLeft); out.push(`I'm charging${left ? `, with about ${left.replace("hr", "hours").replace("min", "minutes")} to go` : ""}.`); }
+    else if (s.plugged?.state === "on") out.push("I'm plugged in.");
+    else if (pct !== null && pct <= 20) out.push("I need a charge soon.");
+    const open = s.openings.filter(([, e]) => e?.state === "on").map(([l]) => l.toLowerCase());
+    if (open.length) out.push(`Heads up. Still open: ${open.join(", ")}.`);
+    if (s.lock?.state === "unlocked") out.push("My doors are unlocked."); else if (s.lock?.state === "locked" && !open.length) out.push("I'm locked up tight.");
+    if (s.tires?.state === "on") out.push("Please check my tire pressure.");
+    const t = s.weather?.temp ?? null, f = t === null ? null : s.weather.unit === "°C" ? t * 1.8 + 32 : t;
+    if (t !== null) out.push(`It's ${Math.round(t)} degrees outside.${f <= 40 && !this._climateOn && !this._config.read_only ? " Tap Get ready and I'll warm up the cabin." : ""}`);
+    out.push("Ready when you are.");
+    return out;
+  }
+  _hush() {
+    this._talk = (this._talk || 0) + 1; this._speaking = false;
+    try { if (this._utter) window.speechSynthesis.cancel(); } catch { /* no voice on this device */ }
+    this._utter = null;
+    const wrap = this._built && this._q(".wrap"); if (!wrap) return;
+    wrap.classList.remove("talking"); this._q(".say").textContent = ""; const l = this._q(".vl"); if (l) l.textContent = "Talk";
+  }
+  async _speak() {
+    if (this._speaking) return this._hush();
+    this._hush(); const me = this._talk, lines = this._script(), synth = window.speechSynthesis;
+    this._speaking = true; this._q(".wrap").classList.add("talking"); this._q(".vl").textContent = "Stop";
+    for (const line of lines) {
+      if (this._talk !== me) return;
+      this._q(".say").textContent = line;
+      // Phones only allow speech that starts with the tap itself, so the first line is spoken before anything waits.
+      await new Promise((done) => {
+        const read = 500 + line.length * 60; let heard = false;
+        if (!synth || !window.SpeechSynthesisUtterance) return setTimeout(done, read);
+        const u = this._utter = new SpeechSynthesisUtterance(line), all = synth.getVoices?.() || [];
+        const v = ["Evan", "Aaron", "Nathan", "Guy", "David", "Mark", "Google US English"].map((n) => all.find((x) => x.lang?.startsWith("en") && x.name.includes(n))).find(Boolean);
+        if (v) u.voice = v; u.lang = v?.lang || "en-US"; u.rate = 1; u.pitch = 0.85;
+        u.onstart = () => { heard = true; }; u.onend = done; u.onerror = () => setTimeout(done, heard ? 0 : read);
+        synth.speak(u); setTimeout(() => { if (!heard) done(); }, Math.max(read, 2500)); setTimeout(done, 4000 + line.length * 130);
+      });
+    }
+    if (this._talk === me) this._hush();
   }
   // Only touches the page when something changed, so animations keep running.
   _set(sel, html) {
@@ -459,17 +625,16 @@ class Ev9Card extends HTMLElement {
     if (focused && !this.shadowRoot.activeElement) el.querySelector(`[data-a="${focused}"]`)?.focus();
   }
   _count(to) {
-    const el = this._q(".nums strong");
-    if (this._shown === to && el.textContent !== "–") return;
+    if (this._shown === to) return;
     cancelAnimationFrame(this._raf);
     const from = this._shown ?? 0;
     this._shown = to;
-    if (to === null) { el.textContent = "–"; return; }
-    if (matchMedia("(prefers-reduced-motion:reduce)").matches || document.hidden) { el.textContent = to; return; }
+    if (to === null) return this._digits(null);
+    if (matchMedia("(prefers-reduced-motion:reduce)").matches || document.hidden) return this._digits(to);
     const start = performance.now();
     const tick = (t) => {
       const p = Math.min(1, Math.max(0, (t - start) / 1200));
-      el.textContent = Math.round(from + (to - from) * (1 - (1 - p) ** 3));
+      this._digits(Math.round(from + (to - from) * (1 - (1 - p) ** 3)));
       if (p < 1) this._raf = requestAnimationFrame(tick);
     };
     this._raf = requestAnimationFrame(tick);
@@ -489,7 +654,7 @@ class Ev9Card extends HTMLElement {
       this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card><div class="msg"><b>No Kia found yet.</b><br>Add the Kia Uvo / Hyundai Bluelink integration under Settings, Devices &amp; services, and sign in. Your car will then appear here by itself.</div></ha-card>`;
       return;
     }
-    if (!this._built) { this._shown = undefined; this._build(); }
+    if (!this._built) { this._shown = this._wasDash = undefined; this._build(); }
     this._update(s, sun);
   }
 
@@ -534,6 +699,8 @@ class Ev9Card extends HTMLElement {
     on("busy", this._working());
     if (driving && sun === "night") on("lit", true);
     this._neon(charging ? "charging" : pct !== null && pct <= 20 ? "low" : lock === "unlocked" || open.length ? "alert" : climateOn ? (warm ? "warm" : "cool") : "calm");
+    this._q(".wrap").classList.toggle("fast", driving || this._working() || stage.classList.contains("show"));
+    this._q(".wrap").classList.toggle("slow", charging);
     this._weather(home && s.weather ? WET[s.weather.state] || "" : "");
 
     const when = known(s.updated) ? new Date(s.updated.state) : null;
@@ -544,7 +711,7 @@ class Ev9Card extends HTMLElement {
     this._count(range === null ? null : Math.round(range));
     const unit = s.range?.attributes.unit_of_measurement || "mi";
     this._set(".nums small", unit === "km" ? "kilometers of range" : "miles of range");
-    this._set(".pct", pct === null ? "–" : `${Math.round(pct)}%`);
+    this._set(".pct", this._dashOn() ? `<span role="img" aria-label="${pct === null ? "Battery unknown" : Math.round(pct) + " percent"}">${digits(pct === null ? "–" : Math.round(pct))}</span><small aria-hidden="true">%</small>` : pct === null ? "–" : `${Math.round(pct)}%`);
     this._q(".fill").style.width = `${Math.max(0, Math.min(100, pct ?? 0))}%`;
     this._q(".bar").setAttribute("aria-label", `Battery ${pct === null ? "unknown" : Math.round(pct) + " percent"}`);
     const mark = this._q(".mark");
@@ -638,7 +805,12 @@ class Ev9Card extends HTMLElement {
     }
     if (this._config.neon) {
       const pick = this._neonPick();
-      tiles.push(`<div class="tile wide"><div class="head"><ha-icon icon="mdi:led-strip-variant"></ha-icon><div style="flex:1"><b>Neon</b><small>${pick === "auto" ? "Color follows the car" : pick === "off" ? "Classic studio look" : NEON.find((n) => n[0] === pick)?.[1] || "On"}</small></div>${pick === "off" ? "" : '<button data-a="show">Light show</button>'}</div><div class="paint">${NEON.map(([id, label, a, b]) => `<button class="sw ${id}" data-a="neon:${id}" aria-pressed="${pick === id}" style="--a:${a || "#888"};--b:${b || "#888"}"><i></i>${label}</button>`).join("")}</div></div>`);
+const mine = store.get("custom") || "#ff1a1a", dash = look.dash(this._config.dash);
+      const swatch = ([id, label, a, b]) => id === "custom"
+        ? `<label class="sw custom" aria-pressed="${pick === id}" style="--a:${esc(bright(mine))};--k:${inkOn(bright(mine))}"><i></i>${label}<input type="color" value="${esc(mine)}" aria-label="Choose your own neon color"></label>`
+        : `<button class="sw ${id}" data-a="neon:${id}" aria-pressed="${pick === id}" style="--a:${a || "#888"};--b:${b || "#888"}"><i></i>${label}</button>`;
+      const style = pick === "off" ? "" : `<div class="setrow"><span>Dash</span><div class="seg"><button data-a="dash:1" aria-pressed="${dash}">Retro</button><button data-a="dash:0" aria-pressed="${!dash}">Modern</button></div></div>`;
+      tiles.push(`<div class="tile wide"><div class="head"><ha-icon icon="mdi:led-strip-variant"></ha-icon><div style="flex:1"><b>Neon</b><small>${pick === "auto" ? "Color follows the car" : pick === "off" ? "Classic studio look" : NEON.find((n) => n[0] === pick)?.[1] || "On"}</small></div>${pick === "off" ? "" : '<button data-a="show">Light show</button>'}</div><div class="paint">${NEON.map(swatch).join("")}</div>${style}</div>`);
     }
     if (s.tires?.state === "on") tile("car-tire-alert", "Tire pressure warning", "Check all four tires", "", "alert wide");
     const v12 = num(s.battery12v);
@@ -717,7 +889,9 @@ class Ev9Card extends HTMLElement {
   _act(action) {
     const [what, dir] = action.split(":");
     const s = this._s;
-    if (what === "neon") { store.set("neon", dir); if (dir !== "off") this._play("enter", 2200); return this._draw(true); }
+    if (what === "talk") return this._speak();
+    if (what === "dash") { store.set("dash", dir === "1"); if (dir !== "1") this._hush(); this._play("enter", 2200); return this._draw(true); }
+    if (what === "neon") { store.set("look", dir); if (dir === "off") this._hush(); if (dir !== "off") this._play("enter", 2200); return this._draw(true); }
     if (what === "show") return this._show();
     if (this._config.read_only) return;
     if (what === "more") { this._more = !this._more; return this._draw(); }
