@@ -39,6 +39,9 @@ input[type=range]{width:100%;height:44px;accent-color:#ffc46b;margin:0}
 .lamps{display:grid;gap:6px}.lamps button{display:flex;align-items:center;gap:10px;text-align:left;font-weight:500}
 .lamps i{width:14px;height:14px;border-radius:50%;background:#55595f;flex:none}
 .msg{padding:22px;line-height:1.5}
+:host([scene]) ha-card{height:100%;min-height:0;border-radius:inherit;background:none}
+:host([scene]) .bar,:host([scene]) .foot,:host([scene]) .sheet,:host([scene]) .labels{display:none!important}
+:host([scene]) canvas{touch-action:auto;cursor:pointer}
 .err{color:#ffb7a5;font-size:14px}.err:empty{display:none}
 @container (max-width:560px){.tabs button{padding:0 11px;font-size:14px}.sheet{bottom:64px}}
 `;
@@ -130,7 +133,7 @@ class Home3DCard extends HTMLElement {
     this.shadowRoot.addEventListener("input", (e) => { if (e.target.id === "dim") this._dim(+e.target.value); });
   }
   setConfig(config) {
-    this._config = config; 
+    this._config = config; this._lite = !!config.scene; this.toggleAttribute("scene", this._lite);
     const house = typeof config.house === "string" ? JSON.parse(config.house) : config.house;
     const key = JSON.stringify(house);
     if (key === this._key) return;
@@ -185,20 +188,24 @@ class Home3DCard extends HTMLElement {
     this._glow = glowTexture();
     this._cx = H.center[0]; this._cy = H.center[1];
     this._bulbs = {}; this._rooms = {}; this._pick = []; this._panes = []; this._groups = {};
-    for (const f of H.floors) this._floor(f);
+    if (this._lite) for (const f of H.floors) { this._groups[f.id] = new THREE.Group(); for (const r of f.rooms) this._rooms[r.id] = { ...r, fid: f.id, tiles: [], c: new THREE.Vector3() }; }
+    else for (const f of H.floors) this._floor(f);
     this._exterior(H.exterior);
-    this._car();
-    const el = r.domElement; let down;
+    if (!this._lite) this._car();
+    const el = r.domElement; let down; if (this._lite) { this._ctl.enabled = false; el.style.touchAction = "auto"; }
     el.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY, performance.now()]; if (this._edit) this._grab(e); });
     el.addEventListener("pointermove", (e) => { if (this._drag) this._move(e); });
     el.addEventListener("pointerup", (e) => {
       if (this._drag) { this._drop(); return; }
       if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 7 && performance.now() - down[2] < 600) this._tap(e);
     });
-    this._ro = new ResizeObserver(() => { const w = card.clientWidth, h = card.clientHeight; if (!w || !h) return; r.setSize(w, h, false); this._cam.aspect = w / h; this._cam.updateProjectionMatrix(); this._go(this._view, true); this._dirty = 2; });
+    this._ro = new ResizeObserver(() => { const w = card.clientWidth, h = card.clientHeight; if (!w || !h) return; r.setSize(w, h, false); this._cam.aspect = w / h; this._cam.updateProjectionMatrix(); this._go(this._view, true);
+      if (this._arrive) { this._arrive = false; const p = this._cam.position.clone(), t = this._ctl.target.clone(); this._cam.position.set(p.x * 1.75 - 26, p.y + 34, p.z * 1.6); this._fly = { t: 0, slow: 3.6, p0: this._cam.position.clone(), p1: p, a0: t, a1: t }; }
+      this._dirty = 2; });
     this._ro.observe(card);
     this._applyView(true);
     if (this._hass) this._sync();
+    if (this._lite && !matchMedia("(prefers-reduced-motion:reduce)").matches) this._arrive = true;
     this._loop();
   }
   _dispose() {
@@ -505,6 +512,7 @@ class Home3DCard extends HTMLElement {
       const ids = this._lightsIn(r.area); r.ids = ids; r.on = 0; r.bri = 0; r.lx = r.ly = r.lk = 0; r.col = new THREE.Color(0, 0, 0);
       const at = H.floors.find((f) => f.id === r.fid).lights || {};
       ids.forEach((id, i) => {
+        if (this._lite) { const s = h.states[id]; if (s.state === "on") { r.on++; r.bri += (s.attributes.brightness ?? 255) / 255; r.col.add(this._color(s)); } return; }
         if (this._bulbs[id] && this._bulbs[id].room !== r.id) this._forget(id);
         if (!this._bulbs[id]) this._bulb(id, r, at[id], i);
         const s = h.states[id], b = this._bulbs[id], on = s.state === "on", k = on ? (s.attributes.brightness ?? 255) / 255 : 0, c = this._color(s);
@@ -619,7 +627,7 @@ class Home3DCard extends HTMLElement {
   }
   _go(v, now) {
     if (!this._cam) return;
-    const c = this._house.views?.[v] || {}, a = this._cam.aspect || 1, k = a < 1.45 ? Math.min(3, 1.45 / a) : 1;
+    const c = this._house.views?.[v] || {}, a = this._cam.aspect || 1, fit = this._lite ? 1.12 : 1.45, k = a < fit ? Math.min(3, fit / a) : 1;
     if (this._scene.fog) { this._scene.fog.near = 150 * k; this._scene.fog.far = 390 * k; } this._fk = k;
     const at = new THREE.Vector3(...(c.look || [0, 0, 0])), from = new THREE.Vector3(...(c.from || [10, 62, 52]));
     from.sub(at).multiplyScalar(k).add(at);
@@ -633,6 +641,7 @@ class Home3DCard extends HTMLElement {
     return hits.find((h) => h.object.userData.light) && hits[0].distance > hits.find((h) => h.object.userData.light).distance - 12 ? hits.find((h) => h.object.userData.light) : hits[0];
   }
   _tap(e) {
+    if (this._lite) { this.dispatchEvent(new CustomEvent("scene-tap", { bubbles: true, composed: true })); return; }
     if (this._edit) return;
     if (this._view === "outside") { this._act("view", this._house.enter || this._house.floors[0].id); return; }
     const u = this._hit(e)?.object.userData;
@@ -681,7 +690,7 @@ class Home3DCard extends HTMLElement {
       this._raf = requestAnimationFrame(tick);
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       if (!this._scene || document.hidden) return;
-      if (this._fly) { const f = this._fly; f.t = still ? 1 : Math.min(1, f.t + dt / 1.1); const k = smooth(f.t); this._cam.position.lerpVectors(f.p0, f.p1, k); this._ctl.target.lerpVectors(f.a0, f.a1, k); if (f.t >= 1) this._fly = null; this._dirty = 2; }
+      if (this._fly) { const f = this._fly; f.t = still ? 1 : Math.min(1, f.t + dt / (f.slow || 1.1)); const k = smooth(f.t); this._cam.position.lerpVectors(f.p0, f.p1, k); this._ctl.target.lerpVectors(f.a0, f.a1, k); if (f.t >= 1) this._fly = null; this._dirty = 2; }
       for (const g of Object.values(this._groups)) if (Math.abs(g.position.y - g.userData.to) > 0.02) { g.position.y = still ? g.userData.to : lerp(g.position.y, g.userData.to, 1 - Math.exp(-dt * 6)); this._r.shadowMap.needsUpdate = true; this._dirty = 2; }
       if (this._charging && this._carG?.visible && !still) { this._carGlow.material.opacity = 0.35 + 0.25 * Math.sin(now / 500); this._dirty = Math.max(this._dirty, 1); } else if (this._carGlow) this._carGlow.material.opacity = this._charging ? 0.5 : 0;
       const E = this._ext; if (E && this._view === "outside") { if (E.k !== E.to) this._extSet(still ? E.to : E.to > E.k ? Math.min(1, E.k + dt / 2.2) : Math.max(0, E.k - dt / 2.2), now / 1000); else if (E.k === 1 && !still && now - (E.tw || 0) > 220 && E.seasons.some((q) => q.g.visible && q.im)) { E.tw = now; this._extSet(1, now / 1000); } }
