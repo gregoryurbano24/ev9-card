@@ -71,7 +71,7 @@ ha-card.dash{background:#000}
 .dash .batt{border-radius:0;height:12px;background:repeating-linear-gradient(90deg,color-mix(in srgb,var(--n1) 20%,#000) 0 7px,transparent 7px 10px)}
 .dash .batt i{border-radius:0;box-shadow:none;-webkit-mask:repeating-linear-gradient(90deg,#000 0 7px,transparent 7px 10px);mask:repeating-linear-gradient(90deg,#000 0 7px,transparent 7px 10px)}
 .dash .row{background:#0b0808}.dash .room{background:#0c0a0b}
-.open .scanbar{width:100%;padding:0;gap:3px;background:none;box-shadow:none}.open .scanbar i{height:5px}
+.open .scanbar{width:100%;padding:0;--h:5px;--gap:#0c0a0b;background:none;box-shadow:none}
 .garage{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--n1) 45%,transparent)}.garage .open ha-icon{color:var(--n2);filter:drop-shadow(0 0 7px var(--n1))}
 .row{display:flex;align-items:center;gap:14px;min-height:64px;width:100%;padding:12px 16px;border-radius:20px;background:#11121b;box-shadow:inset 0 0 0 1px #ffffff14;text-align:left}
 .row ha-icon{--mdc-icon-size:26px;width:26px;height:26px;color:var(--n2);filter:drop-shadow(0 0 6px var(--n2));flex:none}
@@ -102,7 +102,12 @@ class HomeHubCard extends HTMLElement {
     this.shadowRoot.addEventListener("scene-tap", () => this._config.house_path && this._go(this._config.house_path));
   }
   setConfig(c) { this._config = c || {}; this._built = false; this._p = {}; if (this._hass) this._draw(); }
-  set hass(h) { this._hass = h; if (this._scene) this._scene.hass = h; this._forecast(); this._draw(); }
+  set hass(h) { this._hass = h; if (this._scene) this._scene.hass = h; this._forecast();
+    // Skip updates that change nothing, and draw at most a few times a second.
+    if (this._due || (this._built && this._was === h.states)) return; const wait = 400 - (Date.now() - (this._drew || 0));
+    const go = () => { this._due = 0; this._drew = Date.now(); this._was = this._hass.states; this._draw(); };
+    if (wait <= 0) go(); else this._due = setTimeout(go, wait);
+  }
   getCardSize() { return 16; }
   getGridOptions() { return { columns: "full", rows: "auto" }; }
   connectedCallback() { this._t = setInterval(() => this._time(), 5000); if (this._hass) { this._draw(); this._forecast(); } }

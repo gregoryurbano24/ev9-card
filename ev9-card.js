@@ -1,6 +1,6 @@
 /* EV9 Card for Home Assistant. No other plugins needed.
  * Reads the vehicle from the "Kia Uvo / Hyundai Bluelink" (kia_uvo) integration. */
-const VERSION = "0.10.0";
+const VERSION = "0.11.0";
 const PLATFORM = "kia_uvo";
 const CONFIRM_MS = 5000;        // unlock must be tapped twice within this time
 const LIMIT_SEND_DELAY = 1500;  // several taps on a limit become one command
@@ -271,18 +271,21 @@ const digits = (text) => {
   }
   return `<svg class="seg7" viewBox="0 0 ${x + 2} 104" aria-hidden="true"><g transform="translate(6) skewX(-6)">${out}</g></svg>`;
 };
-// The sweeping light: every segment flashes once on the way out and once on the way back, then fades.
-const scanner = (n = 24) => `<div class="scanbar" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i style="--a:${(i / (n - 1) / 2 - 1).toFixed(4)};--b:${(-i / (n - 1) / 2).toFixed(4)}"></i>`).join("")}</div>`;
+// The sweeping light: one bright head with a fading tail runs out, a second runs back. Dark gaps on top make the segments.
+// Only two things move, which phones and tablets can do without redrawing the page.
+const scanner = (n = 24) => `<div class="scanbar" style="--n:${n}" aria-hidden="true"><div><i></i><i></i></div></div>`;
 const DASH_CSS = `
 .seg7{display:block;height:.8em;width:auto;overflow:visible;fill:var(--n1)}
 .seg7 path{opacity:.1}.seg7 .lit{opacity:1;fill:color-mix(in srgb,var(--n1) 84%,#fff)}.seg7 g.lit path{opacity:1}
 .seg7{filter:drop-shadow(0 0 7px color-mix(in srgb,var(--n1) 75%,transparent)) drop-shadow(0 0 26px color-mix(in srgb,var(--n1) 55%,transparent))}
-.scanbar{display:flex;gap:4px;padding:7px 8px;background:#000;box-shadow:inset 0 -1px 0 color-mix(in srgb,var(--n1) 35%,transparent)}
-.scanbar i{position:relative;flex:1;height:9px;border-radius:2px;background:color-mix(in srgb,var(--n1) 15%,#000)}
-.scanbar i::before,.scanbar i::after{content:"";position:absolute;inset:0;border-radius:2px;opacity:0;background:color-mix(in srgb,var(--n1) 78%,#fff);box-shadow:0 0 9px 1px var(--n1),0 0 24px 3px color-mix(in srgb,var(--n1) 70%,transparent);animation:sweep var(--sp,2.6s) calc(var(--sp,2.6s)*var(--a)) linear infinite}
-.scanbar i::after{animation-delay:calc(var(--sp,2.6s)*var(--b))}
-@keyframes sweep{0%{opacity:0}2%{opacity:1}7%{opacity:.8}28%,100%{opacity:0}}
-@media(prefers-reduced-motion:reduce){.scanbar i:nth-child(n+10):nth-child(-n+15)::before{opacity:.9}}
+.scanbar{--h:9px;padding:7px 8px;background:#000;box-shadow:inset 0 -1px 0 color-mix(in srgb,var(--n1) 35%,transparent)}
+.scanbar>div{position:relative;height:var(--h);overflow:hidden;background:color-mix(in srgb,var(--n1) 15%,#000)}
+.scanbar>div::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--gap,#000) 0 4px,transparent 4px) 0 0/calc((100% - 4px)/var(--n)) 100%}
+.scanbar i{position:absolute;top:0;bottom:0;left:0;width:34%;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--n1) 30%,transparent) 35%,var(--n1) 82%,color-mix(in srgb,var(--n1) 55%,#fff));will-change:transform;transform:translateX(-101%);animation:sweep var(--sp,2.6s) linear infinite}
+.scanbar i+i{background:linear-gradient(270deg,transparent,color-mix(in srgb,var(--n1) 30%,transparent) 35%,var(--n1) 82%,color-mix(in srgb,var(--n1) 55%,#fff));transform:translateX(295%);animation:sweepback var(--sp,2.6s) linear infinite}
+@keyframes sweep{0%{transform:translateX(-100%)}50%{transform:translateX(194%)}67%,100%{transform:translateX(295%)}}
+@keyframes sweepback{0%{transform:translateX(0)}17%{transform:translateX(-101%)}17.01%,49.9%{transform:translateX(295%)}50%{transform:translateX(294%)}100%{transform:translateX(0)}}
+@media(prefers-reduced-motion:reduce){.scanbar i{transform:translateX(97%)}}
 `;
 // Shared with the home page and the 3D house, so one choice colors all of them. Colors only, nothing here reaches the car.
 const look = {
@@ -324,14 +327,15 @@ const NEON_CSS = `
 @keyframes hum{0%,100%{opacity:1}50%{opacity:.42}}
 .enter .hx{animation:strike 1.1s calc(var(--i)*.09s) both}
 @keyframes strike{0%,18%,30%,46%{opacity:0}12%,24%,40%{opacity:.9}100%{opacity:1}}
-.neo .grid{display:block;position:absolute;left:-40%;right:-40%;top:73%;height:60%;z-index:-2;transform:perspective(420px) rotateX(64deg);transform-origin:50% 0;background:linear-gradient(90deg,color-mix(in srgb,var(--n2) 70%,transparent) 0 2px,transparent 2px) 50% 0/74px 74px,linear-gradient(color-mix(in srgb,var(--n2) 70%,transparent) 0 2px,transparent 2px) 0 0/74px 74px;-webkit-mask:linear-gradient(#000,transparent 82%);mask:linear-gradient(#000,transparent 82%);opacity:.5}
-.neo .moving .grid,.neo .moving.stage .grid,.neo .show .grid,.neo .charging .grid{animation:roll 1.1s linear infinite}
-.neo .charging .grid{animation-duration:4s}
-@keyframes roll{to{background-position:50% 74px,0 74px}}
+.neo .grid{display:block;position:absolute;left:-40%;right:-40%;top:73%;height:60%;z-index:-2;transform:perspective(420px) rotateX(64deg);transform-origin:50% 0;overflow:hidden;-webkit-mask:linear-gradient(#000,transparent 82%);mask:linear-gradient(#000,transparent 82%);opacity:.5}
+.neo .grid::before{content:"";position:absolute;left:0;right:0;top:-74px;bottom:0;background:linear-gradient(90deg,color-mix(in srgb,var(--n2) 70%,transparent) 0 2px,transparent 2px) 50% 0/74px 74px,linear-gradient(color-mix(in srgb,var(--n2) 70%,transparent) 0 2px,transparent 2px) 0 0/74px 74px}
+.neo .moving .grid::before,.neo .moving.stage .grid::before,.neo .show .grid::before,.neo .charging .grid::before{will-change:transform;animation:roll 1.1s linear infinite}
+.neo .charging .grid::before{animation-duration:4s}
+@keyframes roll{to{transform:translateY(74px)}}
 .neo .aura{opacity:.34;mix-blend-mode:screen}
 .neo .tube{display:block;position:absolute;left:0;right:0;top:73%;height:3px;margin-top:-2px;z-index:-2;background:linear-gradient(90deg,var(--n2),#fff 30%,#fff 70%,var(--n1));box-shadow:0 0 10px 2px var(--n1),0 0 34px 8px color-mix(in srgb,var(--n1) 55%,transparent);opacity:.85}
 .neo .car>img:not(.mirror){filter:drop-shadow(0 0 1.5px var(--n1)) drop-shadow(0 0 12px color-mix(in srgb,var(--n1) 60%,transparent)) drop-shadow(0 -3px 22px color-mix(in srgb,var(--n2) 34%,transparent))}
-.neo .under{display:block;position:absolute;z-index:-1;left:3%;right:1%;bottom:-7%;height:26%;border-radius:50%;background:radial-gradient(closest-side,#fff,var(--n1) 26%,color-mix(in srgb,var(--n1) 45%,transparent) 55%,transparent);filter:blur(13px);opacity:.95;animation:pulse 4.5s ease-in-out infinite}
+.neo .under{display:block;position:absolute;z-index:-1;left:3%;right:1%;bottom:-7%;height:26%;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--n1) 35%,#fff),var(--n1) 22%,color-mix(in srgb,var(--n1) 62%,transparent) 42%,color-mix(in srgb,var(--n1) 24%,transparent) 66%,color-mix(in srgb,var(--n1) 6%,transparent) 86%,transparent);opacity:.95;animation:pulse 4.5s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.68;transform:scaleX(.96)}}
 .neo .charging .under{animation-duration:1.8s}.neo .low .under{animation:flick 3s infinite}
 @keyframes flick{0%,40%,46%,100%{opacity:.95}43%,49%{opacity:.25}}
@@ -354,7 +358,7 @@ const NEON_CSS = `
 .neo .seg{background:#08080d}.neo .tile:not(.alert) button:not(.go):not(.sure):not(.link):not(.sw):not([aria-pressed]){background:#23232f}
 .neo .seg button[aria-pressed=true]{background:var(--n2);color:#080b10}
 .neo .show .under{animation:party .8s linear infinite}.neo .show .hx{animation:hum .55s calc(var(--i)*-.12s) infinite}
-.neo.dash .show .grid{animation-duration:.35s}
+.neo.dash .show .grid::before{animation-duration:.35s}
 .neo .show .car>img:not(.mirror){animation:bob .5s ease-in-out infinite}
 .neo .show .lights{animation:hello 1.7s infinite}.neo .show .turn{animation:turn .8s infinite steps(2,jump-none)}
 .neo.party{animation:spectrum 1.8s linear infinite}
@@ -373,14 +377,14 @@ const NEON_CSS = `
 .voices{font:inherit;font-weight:600;font-size:15px;min-height:46px;width:210px;padding:0 12px;border:0;border-radius:10px;background:#241d1e;color:#f3f4f5}
 /* ---------- retro digital dash: works in any color ---------- */
 .scanbar,.voice{display:none}.say:empty{display:none}
-.dash .scanbar{display:flex;grid-column:1/-1;position:relative;z-index:3}
+.dash .scanbar{display:block;grid-column:1/-1;position:relative;z-index:3}
 .dash.fast{--sp:.95s}.dash.slow{--sp:3.8s}
 .dash ha-card,.dash.wrap,.dash .stage,.dash .panel{background:#000}
 .dash .wall{background:radial-gradient(58% 60% at 54% 100%,color-mix(in srgb,var(--n1) 62%,#000) 0,color-mix(in srgb,var(--n1) 20%,#000) 42%,transparent 78%),#000}
 .dash .wall::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,#000 0 5px,transparent 5px 13px);-webkit-mask:linear-gradient(transparent 20%,#000);mask:linear-gradient(transparent 20%,#000);opacity:.8}
 .dash .hex{display:none}
 .dash .floor{background:linear-gradient(color-mix(in srgb,var(--n1) 26%,#000),#000 60%)}
-.dash .grid{background:linear-gradient(90deg,var(--n1) 0 2px,transparent 2px) 50% 0/74px 74px,linear-gradient(var(--n1) 0 2px,transparent 2px) 0 0/74px 74px;opacity:.62}
+.dash .grid{opacity:.62}.dash .grid::before{background:linear-gradient(90deg,var(--n1) 0 2px,transparent 2px) 50% 0/74px 74px,linear-gradient(var(--n1) 0 2px,transparent 2px) 0 0/74px 74px}
 .dash .tube{background:linear-gradient(90deg,transparent,var(--n1) 12%,#fff 50%,var(--n1) 88%,transparent)}
 .dash .base{background:linear-gradient(transparent,#000c 45%,#000)}
 .dash .nums{align-items:center}
@@ -408,21 +412,23 @@ const NEON_CSS = `
 .dash .tile.alert{background:#2e1d00;box-shadow:inset 0 0 0 1px #ffb020}.dash .alert .head ha-icon{color:#ffb020}.dash .alert small{color:#ffe0a6}
 .dash .sure{background:#ffb020;color:#1c1100}
 .dash .tip{border-radius:10px}
-.eye{display:none}.dash .eye{display:block}
-.eye .run{animation:eye calc(var(--sp,2.6s)/2) ease-in-out infinite alternate}
-@keyframes eye{from{transform:translateX(0)}to{transform:translateX(104px)}}
-.eye .hot{fill:color-mix(in srgb,var(--n1) 45%,#fff)}.eye .red{fill:var(--n1)}
+.eye{display:none}.dash .eye{display:block;position:absolute;left:5.6%;top:53.6%;width:10.8%;height:1.2%;pointer-events:none;background:color-mix(in srgb,var(--n1) 34%,transparent)}
+.eye i{position:absolute;left:-8%;top:50%;width:16%;height:0;will-change:transform;animation:eye calc(var(--sp,2.6s)/2) ease-in-out infinite alternate}
+.eye i::before,.eye i::after{content:"";position:absolute;left:50%;top:0;transform:translate(-50%,-50%)}
+.eye i::before{width:700%;aspect-ratio:1;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--n1) 80%,transparent),color-mix(in srgb,var(--n1) 28%,transparent) 36%,transparent)}
+.eye i::after{width:340%;height:9px;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--n1) 35%,#fff) 30%,var(--n1) 62%,transparent)}
+@keyframes eye{from{transform:translateX(0)}to{transform:translateX(625%)}}
+@media(pointer:coarse){.hx{animation:none}.neo.rainbow{animation-timing-function:steps(5)}}
 `;
 
 // Light overlays drawn over the photo, in the photo's own coordinates (1024 x 454, facing left).
 const LIGHTS = `<svg viewBox="0 0 1024 454" preserveAspectRatio="none" aria-hidden="true">
 <defs><clipPath id="left"><path d="M-300 0H215V454H-300Z"/></clipPath><linearGradient id="heat" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".85"/></linearGradient><mask id="heatm"><path d="M250 90H870V195H250Z" fill="url(#heat)"/></mask>
-<radialGradient id="eyeglow"><stop offset="0" style="stop-color:var(--n1)" stop-opacity=".85"/><stop offset=".35" style="stop-color:var(--n1)" stop-opacity=".32"/><stop offset="1" style="stop-color:var(--n1)" stop-opacity="0"/></radialGradient><radialGradient id="amber"><stop offset="0" stop-color="#ffc46b"/><stop offset=".4" stop-color="#ff9a1f" stop-opacity=".55"/><stop offset="1" stop-color="#ff9a1f" stop-opacity="0"/></radialGradient><radialGradient id="lamp"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".3" stop-color="#eaf3ff" stop-opacity=".5"/><stop offset="1" stop-color="#eaf3ff" stop-opacity="0"/></radialGradient></defs>
+<radialGradient id="amber"><stop offset="0" stop-color="#ffc46b"/><stop offset=".4" stop-color="#ff9a1f" stop-opacity=".55"/><stop offset="1" stop-color="#ff9a1f" stop-opacity="0"/></radialGradient><radialGradient id="lamp"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".3" stop-color="#eaf3ff" stop-opacity=".5"/><stop offset="1" stop-color="#eaf3ff" stop-opacity="0"/></radialGradient></defs>
 <g class="cabin" style="mix-blend-mode:screen" fill-opacity=".8"><path mask="url(#heatm)" d="M539 106H617V190H494ZM634 109 742 119 754 189 637 190ZM754 121 853 137 808 189H771ZM275 181 380 105 520 93 437 180Z"/></g>
 <g class="lights" style="mix-blend-mode:screen"><ellipse cx="205" cy="272" rx="420" ry="62" fill="url(#lamp)" clip-path="url(#left)" opacity=".75"/>
 <circle cx="212" cy="260" r="120" fill="url(#lamp)"/>
 <g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round"><path d="M312 207 262 220 243 290 179 303" stroke-width="22" opacity=".2"/><path d="M312 207 262 220 243 290 179 303" stroke-width="12" opacity=".35"/><path d="M312 207 262 220 243 290 179 303" stroke-width="5"/></g></g>
-<g class="eye" style="mix-blend-mode:screen"><path d="M57 243.5 168 242.5V248L57 249Z" class="red" opacity=".35"/><g class="run"><circle cx="61" cy="246" r="58" fill="url(#eyeglow)"/><ellipse cx="61" cy="246" rx="30" ry="5" class="red"/><ellipse cx="61" cy="246" rx="15" ry="3" class="hot"/></g></g>
 <g class="turn" style="mix-blend-mode:screen"><circle cx="267" cy="238" r="70" fill="url(#amber)"/><path d="M272 222 262 262" stroke="#ffb347" stroke-width="12" stroke-linecap="round"/><circle cx="905" cy="235" r="50" fill="url(#amber)"/></g></svg>`;
 const RIDGE = (d, cls) => `<svg class="ridge ${cls}" viewBox="0 0 2400 100" preserveAspectRatio="none" aria-hidden="true" style="left:-100%"><path d="${d}"/><path transform="translate(1200)" d="${d}"/></svg>`;
 const FAR = "M0 100V62C90 40 170 48 260 30S430 12 540 38 720 70 830 44 1040 26 1200 62V100Z";
@@ -489,7 +495,12 @@ class Ev9Card extends HTMLElement {
     });
   }
   setConfig(config) { this._config = config || {}; this._sig = null; this._built = false; this._draw(); }
-  set hass(hass) { this._hass = hass; this._draw(); }
+  // Home Assistant reports every change in the house. Two or three looks a second are plenty here.
+  set hass(hass) {
+    this._hass = hass; if (this._due) return; const wait = 350 - (Date.now() - (this._drew || 0));
+    const go = () => { this._due = 0; this._drew = Date.now(); if (this.isConnected || !this._built) this._draw(); };
+    if (wait <= 0) go(); else this._due = setTimeout(go, wait);
+  }
   getCardSize() { return 12; }
   getGridOptions() { return { columns: 12, min_columns: 6, rows: "auto" }; }
   connectedCallback() {
@@ -536,7 +547,7 @@ class Ev9Card extends HTMLElement {
         <div class="nums"><div><strong></strong><small></small></div>${this._config.neon ? `<button class="voice" data-a="talk"><span class="vb"><i></i><i></i><i></i></span><span class="vl">Talk</span></button>` : ""}<div class="pct"></div></div>
         <div class="chips"></div><div class="say" role="status"></div>
         <div class="gap"></div>
-        ${image ? `<div class="car">${this._config.neon ? `<div class="under"></div><img class="mirror" alt="" src="${esc(image)}">` : ""}<img alt="" src="${esc(image)}">${this._config.neon ? `<div class="spill" style="--img:url('${esc(encodeURI(image))}')"></div>` : ""}${this._config.light_effects ? LIGHTS : ""}<div class="scan"></div></div>` : ""}
+        ${image ? `<div class="car">${this._config.neon ? `<div class="under"></div><img class="mirror" alt="" src="${esc(image)}">` : ""}<img alt="" src="${esc(image)}">${this._config.neon ? `<div class="spill" style="--img:url('${esc(encodeURI(image))}')"></div>` : ""}${this._config.light_effects ? LIGHTS + (this._config.neon ? '<div class="eye"><i></i></div>' : "") : ""}<div class="scan"></div></div>` : ""}
         <div class="sky"></div>
         <div class="streak"><i></i></div>
         <div class="base"><div class="bar" role="img"><div class="fill" style="width:0"></div><div class="mark" hidden></div></div><div class="stat"></div></div>
