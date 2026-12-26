@@ -2,7 +2,7 @@
 
 One Home Assistant card for a Kia EV: range, battery, charging, climate, locks and open doors. It needs no other card plugins.
 
-**Version 0.7** adds neon lighting with a color picker. Version 0.6 added exterior lighting that comes on at sunset and off at sunrise, seasonal string lights, and a sky with stars and the real moon phase. Version 0.5 gave the 3D house card real shadows, detailed furniture, trim, doors and railings. Version 0.4 added the card. Version 0.3 added one-tap actions and a scene that follows the real weather, time of day and what your car is doing.
+**Version 0.8** adds the Home Hub, a living home screen. Version 0.7 added neon lighting with a color picker. Version 0.6 added exterior lighting that comes on at sunset and off at sunrise, seasonal string lights, and a sky with stars and the real moon phase. Version 0.5 gave the 3D house card real shadows, detailed furniture, trim, doors and railings. Version 0.4 added the card. Version 0.3 added one-tap actions and a scene that follows the real weather, time of day and what your car is doing.
 
 ## One-tap actions
 
@@ -50,6 +50,17 @@ The card holds no house of its own. The floor plan goes in the `house` setting o
 `home-3d.js` is built from `src/home-3d.src.js` and `src/furn.js` with three.js (MIT license):
 
 `npx esbuild src/home-3d.src.js --bundle --minify --format=esm --legal-comments=inline --outfile=home-3d.js`
+
+## Home Hub
+
+`custom:home-hub-card` is a full-page home screen. It shows the time, weather, your 3D house, every room glowing in the real color of its lights, your car, and what is playing. Rooms and floors come from Home Assistant by themselves. Use it as the only card on a **Panel** view.
+
+| Setting | What it does |
+|---|---|
+| `house_from` | Address of the dashboard that holds your 3D house card, such as `home-3d` |
+| `house_path` | Page to open when the house is tapped |
+| `car_path` | Page to open when the car is tapped |
+| `car_image` | Photo of your car |
 
 ## Update
 
