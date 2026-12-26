@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { Kit, BUILD } from "./furn.js";
+import { plant, season, yardUniforms, groundMaterial, concrete, mulch, horizon } from "./yard.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -160,7 +161,7 @@ class Home3DCard extends HTMLElement {
   }
   _q(s) { return this.shadowRoot.querySelector(s); }
   _tabs() {
-    const views = [["outside", "Outside"], ...[...this._house.floors].sort((a, b) => b.level - a.level).map((f) => [f.id, f.name]), ["all", "All floors"]];
+    const views = [["outside", "Outside"], ...(this._house.views?.back ? [["back", "Backyard"]] : []), ...[...this._house.floors].sort((a, b) => b.level - a.level).map((f) => [f.id, f.name]), ["all", "All floors"]];
     this._q(".tabs").innerHTML = views.map(([id, n]) => `<button data-a="view" data-v="${id}" aria-pressed="${this._view === id}">${esc(n)}</button>`).join("");
   }
 
@@ -212,9 +213,10 @@ class Home3DCard extends HTMLElement {
     this._ro?.disconnect(); this._ctl?.dispose();
     this._scene?.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material].flat()) { m?.map?.dispose(); m?.dispose?.(); } });
     if (this._r) { this._r.dispose(); this._r.forceContextLoss(); this._r.domElement.remove(); }
-    this._env?.dispose(); this._screens = null; this._ext = this._sky = null;
+    this._env?.dispose(); this._skyEnv?.dispose(); this._skyEnv = this._glass = this._skyKey = this._yu = null; this._strands = []; this._screens = null; this._ext = this._sky = null;
     this._r = this._scene = this._ctl = this._env = null;
   }
+  _isOut() { return this._view === "outside" || this._view === "back"; }
   X(x) { return x - this._cx; } Z(y) { return y - this._cy; }
 
   _shapes(list) { // [[outer ring, hole, ...], ...] with rings as flat x,y lists in feet
@@ -373,7 +375,7 @@ class Home3DCard extends HTMLElement {
       if (r.type !== "gable" && !r.plain) for (const [w, dd, x, z] of [[x1 - x0, 0.3, (x0 + x1) / 2, z1], [x1 - x0, 0.3, (x0 + x1) / 2, z0], [0.3, z1 - z0, x0, (z0 + z1) / 2], [0.3, z1 - z0, x1, (z0 + z1) / 2]]) G.add(box(w, 0.7, dd, x, y - 0.3, z, M.trim));
     }
     for (const w of E.windows || []) {
-      const g = new THREE.Group(), pane = new THREE.MeshStandardMaterial({ color: w.color ? M.c[w.color] || w.color : "#2a3a45", roughness: 0.25, metalness: 0.1, emissive: "#ffcf8a", emissiveIntensity: 0 });
+      const g = new THREE.Group(), pane = new THREE.MeshStandardMaterial({ color: w.color ? M.c[w.color] || w.color : "#5f7180", roughness: w.color ? 0.5 : 0.07, metalness: w.color ? 0.05 : 0.92, emissive: "#ffcf8a", emissiveIntensity: 0 });
       const n = w.n || 1, pw = w.w / n;
       if (!w.bare) g.add(box(w.w + 0.7, w.h + 0.7, 0.3, 0, 0, 0, M.trim));
       for (let i = 0; i < n; i++) { g.add(box(pw - 0.35, w.h, 0.2, (i - (n - 1) / 2) * pw, 0, 0.12, pane)); if (!w.color) g.add(box(pw - 0.35, 0.18, 0.08, (i - (n - 1) / 2) * pw, 0, 0.26, M.trim)); }
@@ -383,34 +385,33 @@ class Home3DCard extends HTMLElement {
       const y = w.z + w.h / 2, f = w.f;
       if (f === "front") g.position.set(X(w.at), y, Z(w.p) + 0.1); else if (f === "back") { g.position.set(X(w.at), y, Z(w.p) - 0.1); g.rotation.y = Math.PI; }
       else if (f === "right") { g.position.set(X(w.p) + 0.1, y, Z(w.at)); g.rotation.y = Math.PI / 2; } else { g.position.set(X(w.p) - 0.1, y, Z(w.at)); g.rotation.y = -Math.PI / 2; }
-      G.add(g); if (w.room) this._panes.push({ room: w.room, pane });
+      G.add(g); if (!w.color) (this._glass ||= []).push(pane); if (w.room) this._panes.push({ room: w.room, pane });
     }
     for (const b of E.boxes || []) G.add(box(b[2] - b[0], b[5] - b[4], b[3] - b[1], X((b[0] + b[2]) / 2), (b[4] + b[5]) / 2, Z((b[1] + b[3]) / 2), M[b[6]]));
-    for (const s of E.shrubs || []) { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(s[2], 1), s[3] ? new THREE.MeshStandardMaterial({ color: s[3], roughness: 1 }) : M.shrub); m.position.set(X(s[0]), this._ground(s[0], s[1]) + s[2] * 0.6, Z(s[1])); m.scale.y = 0.85; G.add(m); }
     const K = this._kit; K.at(0, 0, 0);
-    for (const t of E.trees || []) {
-      const x = X(t[0]), z = Z(t[1]), y = this._ground(t[0], t[1]), H = t[2], tone = [M.leaf, M.leaf2, M.leaf3][Math.floor(rnd() * 3)];
-      K.put(new THREE.CylinderGeometry(H * 0.012, H * 0.026, H * 0.7, 7), M.trunk, x, y + H * 0.35, z);
-      for (let i = 0; i < 11; i++) { const r = H * (0.13 + rnd() * 0.1), a = rnd() * 6.28, q = rnd(), g = new THREE.IcosahedronGeometry(r, 2), p = g.attributes.position; for (let v = 0; v < p.count; v++) { const n = 1 + 0.16 * Math.sin(p.getX(v) * 2.3 / r + a) * Math.cos(p.getZ(v) * 2.9 / r) + 0.1 * Math.sin(p.getY(v) * 5 / r + a * 2); p.setXYZ(v, p.getX(v) * n, p.getY(v) * n * 0.85, p.getZ(v) * n); } K.put(g, tone, x + Math.cos(a) * H * 0.19 * (1.15 - q), y + H * (0.42 + q * 0.45), z + Math.sin(a) * H * 0.19 * (1.15 - q)); }
-    }
+    const month = this._config.month ?? (new Date().getMonth() + ((this._hass?.config?.latitude ?? 40) < 0 ? 6 : 0)) % 12, S = season(month);
+    const U = this._yu = yardUniforms((E.yard_lights || []).reduce((n, q) => n + q.at.length, 0));
+    G.add(horizon(S, 226)); plant(G, E, { X, Z, ground: (x, y) => this._ground(x, y), month, U });
     for (const [a, b, c, d, za, zb] of E.rails || []) { // slim black porch rail
       const L = Math.hypot(c - a, d - b), n = Math.max(2, Math.round(L / 0.36)), ry = Math.atan2(-(d - b), c - a), tilt = Math.atan2(zb - za, L);
       for (const y of [3, 0.35]) { const g = new THREE.BoxGeometry(Math.hypot(L, zb - za), 0.12, 0.12); g.rotateZ(tilt); g.rotateY(ry); K.put(g, M.iron, X((a + c) / 2), (za + zb) / 2 + y, Z((b + d) / 2)); }
       for (let i = 0; i <= n; i++) { const t = i / n; K.put(new THREE.BoxGeometry(0.06, 3, 0.06), M.iron, X(lerp(a, c, t)), lerp(za, zb, t) + 1.5, Z(lerp(b, d, t))); }
     }
     K.flush(G);
-    const n = 120, S = 460, g = new THREE.CircleGeometry(S / 2, 72, 0, Math.PI * 2), pg = new THREE.PlaneGeometry(S, S, n, n); g.dispose(); pg.rotateX(-Math.PI / 2);
+    const n = 150, W = 460, pg = new THREE.PlaneGeometry(W, W, n, n); pg.rotateX(-Math.PI / 2);
     const p = pg.attributes.position, uv = pg.attributes.uv;
-    for (let i = 0; i < p.count; i++) { let x = p.getX(i), z = p.getZ(i); const m = Math.max(Math.abs(x), Math.abs(z)) || 1, l = Math.hypot(x, z) || 1; x *= m / l; z *= m / l; p.setXYZ(i, x, this._ground(x + this._cx, z + this._cy), z); uv.setXY(i, x / 16, z / 16); }
-    pg.computeVertexNormals(); G.add(new THREE.Mesh(pg, M.grass));
-    for (const d of E.paths || []) { const [a, b, c, e] = d.r, pg2 = new THREE.PlaneGeometry(c - a, e - b, 10, 10); pg2.rotateX(-Math.PI / 2); const q = pg2.attributes.position; for (let i = 0; i < q.count; i++) { const x = q.getX(i) + (a + c) / 2, y = q.getZ(i) + (b + e) / 2; q.setXYZ(i, X(x), this._ground(x, y) + (d.up || 0.12), Z(y)); } pg2.computeVertexNormals(); G.add(new THREE.Mesh(pg2, M[d.m])); }
-    G.traverse((o) => { if (o.isMesh) { o.castShadow = o.geometry.type !== "PlaneGeometry"; o.receiveShadow = true; } });
+    for (let i = 0; i < p.count; i++) { let x = p.getX(i), z = p.getZ(i); const m = Math.max(Math.abs(x), Math.abs(z)) || 1, l = Math.hypot(x, z) || 1; x *= m / l; z *= m / l; p.setXYZ(i, x, this._ground(x + this._cx, z + this._cy), z); uv.setXY(i, x / 22, z / 22); }
+    pg.computeVertexNormals(); G.add(new THREE.Mesh(pg, groundMaterial(S, U, Z(E.woods ?? -9999))));
+    const slab = concrete(), bed = mulch(U);
+    for (const d of E.paths || []) { const [a, b, c, e] = d.r, pg2 = new THREE.PlaneGeometry(c - a, e - b, 24, 24); pg2.rotateX(-Math.PI / 2); const q = pg2.attributes.position; for (let i = 0; i < q.count; i++) { const x = q.getX(i) + (a + c) / 2, y = q.getZ(i) + (b + e) / 2; q.setXYZ(i, X(x), this._ground(x, y) + (d.up || 0.12), Z(y)); } { const u = pg2.attributes.uv, ft = d.m === "mulch" ? 6 : 12; for (let i = 0; i < q.count; i++) u.setXY(i, q.getX(i) / ft, q.getZ(i) / ft); } pg2.computeVertexNormals(); G.add(new THREE.Mesh(pg2, d.m === "drive" ? slab : d.m === "mulch" ? bed : M[d.m])); }
+    G.traverse((o) => { if (o.isMesh) { if (!o.userData.keep) o.castShadow = o.geometry.type !== "PlaneGeometry"; o.receiveShadow = !o.userData.flat; } });
+    this._yardLights(E.yard_lights || [], G);
     this._skyBuild(G); this._lighting(E.lighting, G);
   }
   /* sky: gradient, stars and a moon in its real phase */
   _skyBuild(G) {
-    const g = new THREE.Group(), u = { top: { value: new THREE.Color() }, low: { value: new THREE.Color() } };
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 20), new THREE.ShaderMaterial({ uniforms: u, side: THREE.BackSide, depthWrite: false, depthTest: false, vertexShader: "varying float h;void main(){h=normalize(position).y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}", fragmentShader: "uniform vec3 top,low;varying float h;void main(){gl_FragColor=vec4(mix(low,top,pow(clamp(h*1.7,0.,1.),.62)),1.);\n#include <colorspace_fragment>\n}" }));
+    const g = new THREE.Group(), u = { top: { value: new THREE.Color() }, low: { value: new THREE.Color() }, cov: { value: 0.3 }, lit: { value: new THREE.Color("#fff") }, shade: { value: new THREE.Color("#9ab") } };
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 20), new THREE.ShaderMaterial({ uniforms: u, side: THREE.BackSide, depthWrite: false, depthTest: false, vertexShader: "varying float h;varying vec3 vd;void main(){vd=normalize(position);h=vd.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}", fragmentShader: "uniform vec3 top,low,lit,shade;uniform float cov;varying float h;varying vec3 vd;float H(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}float N(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(H(i),H(i+vec2(1,0)),f.x),mix(H(i+vec2(0,1)),H(i+vec2(1,1)),f.x),f.y);}float F(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*N(p);p=mat2(1.6,1.2,-1.2,1.6)*p;a*=.5;}return s;}void main(){vec3 c=mix(low,top,pow(clamp(h*1.7,0.,1.),.62));if(h>.01){vec2 p=vd.xz/(h+.2)*1.9+vec2(4.3,1.7);float d=F(p),e=F(p+vec2(.22,-.16)),t=1.-cov*.82;float a=smoothstep(t-.2,t+.16,d+.1)*smoothstep(.01,.2,h);c=mix(c,mix(lit,shade,smoothstep(-.12,.2,d-e+.35*(d-t))),a*.9);}gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\n}" }));
     dome.renderOrder = -10; dome.frustumCulled = false; g.add(dome);
     const p = []; for (let i = 0; i < 520; i++) { const a = rnd() * 6.283, y = 0.06 + rnd() * 0.94, r = Math.sqrt(1 - y * y); p.push(Math.cos(a) * r * 480, y * 480, Math.sin(a) * r * 480); }
     const sg = new THREE.BufferGeometry(); sg.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
@@ -420,7 +421,7 @@ class Home3DCard extends HTMLElement {
     const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false })), glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this._glow, color: "#9fb6e6", transparent: true, opacity: 0, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
     for (const [o, sc] of [[glow, 95], [moon, 15]]) { o.position.set(296, 136, -352); o.scale.setScalar(sc); o.renderOrder = -8; g.add(o); }
     dome.onBeforeRender = (r, sc, cam) => { g.position.copy(cam.position); g.updateMatrixWorld(); };
-    this._sky = { u, stars, moon, glow, full: 1 - Math.abs(ph - 0.5) * 2, g }; G.add(g);
+    this._sky = { u, dome, stars, moon, glow, full: 1 - Math.abs(ph - 0.5) * 2, g }; G.add(g);
   }
   /* outside lights: roof floods, bed spots, seasonal strings. On from sunset to sunrise. */
   _lighting(L, G) {
@@ -461,6 +462,40 @@ class Home3DCard extends HTMLElement {
     for (const q of E.seasons) if (q.g.visible && q.im) { const a = q.gl.geometry.attributes.color; q.cols.forEach((b, i) => { const w = e * (0.72 + 0.28 * Math.sin(t * 1.6 + i * 2.1)); q.im.setColorAt(i, c.copy(off).lerp(b, e).multiplyScalar(e > 0.5 ? 0.75 + 0.5 * w : 1)); a.setXYZ(i, b.r * w, b.g * w, b.b * w); }); q.im.instanceColor.needsUpdate = true; a.needsUpdate = true; }
     this._dirty = Math.max(this._dirty || 0, 2);
   }
+  /* floodlights in the yard. They are worked out inside the tree and ground colors, so eight of them cost no more than one. */
+  _yardLights(list, G) {
+    this._strands = []; const K = this._kit, U = this._yu; let i = 0; K.at(0, 0, 0);
+    const beam = canvasTex(64, 128, (g, w, h) => { const im = g.createImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const t = 1 - y / h, half = 0.06 + t * 0.44, d = Math.abs(x / w - 0.5) / half, a = d < 1 ? (1 - d * d) ** 2 * (1 - t) ** 1.7 : 0; im.data.set([255, 255, 255, 255 * a], (y * w + x) * 4); } g.putImageData(im, 0, 0); }, 1);
+    for (const { entity, at } of list) {
+      const q = { entity, ids: [], lens: new THREE.MeshBasicMaterial({ color: "#333", toneMapped: false }), halo: new THREE.SpriteMaterial({ map: this._glow, blending: THREE.AdditiveBlending, transparent: true, opacity: 0, depthWrite: false }), beam: new THREE.SpriteMaterial({ map: beam, blending: THREE.AdditiveBlending, transparent: true, opacity: 0, depthWrite: false }) };
+      for (const [x, y] of at) {
+        const g = this._ground(x, y), px = this.X(x), pz = this.Z(y); U.yP.value[i].set(px, g + 0.9, pz); q.ids.push(i++);
+        K.cyl(0.05, 0.05, 0.6, px, g, pz, this._mats.iron, 6); K.put(new THREE.BoxGeometry(0.95, 0.62, 0.3), this._mats.iron, px, g + 0.85, pz, -0.7); K.put(new THREE.PlaneGeometry(0.8, 0.48), q.lens, px, g + 0.95, pz - 0.17, Math.PI - 0.7);
+        for (const [m, w, h, cy] of [[q.halo, 5, 5, 0.5], [q.beam, 15, 30, 0]]) { const o = new THREE.Sprite(m); o.center.set(0.5, cy); o.scale.set(w, h, 1); o.position.set(px, g + 0.9, pz - 0.2); o.raycast = () => {}; G.add(o); }
+        const hit = new THREE.Mesh(new THREE.SphereGeometry(3, 8, 6), new THREE.MeshBasicMaterial({ visible: false })); hit.position.set(px, g + 1, pz); hit.userData = { strand: entity, keep: 1 }; G.add(hit); this._pick.push(hit);
+      }
+      this._strands.push(q);
+    }
+    K.flush(G);
+  }
+  _yardSync() {
+    const U = this._yu; if (!U || !this._hass) return; const day = smooth((this._sunNow().el + 6) / 14), k = lerp(1, 0.012, day); let any = 0;
+    for (const q of this._strands) {
+      const s = this._hass.states[q.entity], on = s?.state === "on", b = on ? 0.25 + 0.75 * (s.attributes.brightness ?? 255) / 255 : 0, c = on ? this._color(s) : new THREE.Color(0, 0, 0); if (on) any = 1;
+      // Deep blue looks far brighter to the eye than on a screen, so it is lifted a little.
+      const l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, v = c.clone().multiplyScalar(1 + 1.2 * Math.max(0, 0.35 - l)).lerp(new THREE.Color(1, 1, 1), 0.05);
+      for (const i of q.ids) U.yC.value[i].copy(v).multiplyScalar(4.4 * b);
+      q.lens.color.set("#2c2c2e"); if (on) q.lens.color.copy(c).lerp(new THREE.Color("#fff"), 0.55); q.halo.color.copy(c); q.halo.opacity = on ? 0.9 * lerp(1, 0.3, day) * b : 0; q.beam.color.copy(v); q.beam.opacity = on ? 0.2 * b * (1 - day) : 0;
+    }
+    U.yOn.value = any * k;
+  }
+  /* the sky, blurred into a small picture that the windows can reflect */
+  _reflect() {
+    if (!this._glass || !this._sky || !this._isOut()) return; const el = this._sunNow().el, key = `${Math.round(el / (Math.abs(el) < 12 ? 2 : 6))}|${this._sky.u.cov.value}`; if (key === this._skyKey) return; this._skyKey = key;
+    const sc = new THREE.Scene(), g = new THREE.Mesh(new THREE.CircleGeometry(400, 24), new THREE.MeshBasicMaterial({ color: this._sky.u.low.value.clone().multiplyScalar(0.28) })), d = new THREE.Mesh(this._sky.dome.geometry, this._sky.dome.material); g.rotation.x = -Math.PI / 2; g.position.y = -4; sc.add(d, g);
+    const pm = new THREE.PMREMGenerator(this._r), t = pm.fromScene(sc, 0, 1, 900); pm.dispose(); this._skyEnv?.dispose(); this._skyEnv = t; g.geometry.dispose(); g.material.dispose();
+    for (const m of this._glass) { m.envMap = t.texture; m.envMapIntensity = 1; m.needsUpdate = true; }
+  }
   /* what time of day the outside view shows: the real sun, or a preview */
   _sunNow() {
     const s = this._hass?.states["sun.sun"], real = { el: s?.attributes?.elevation ?? 30, az: s?.attributes?.azimuth ?? 180, down: s ? (s.state === "below_horizon" || (s.state !== "above_horizon" && (s.attributes?.elevation ?? 30) < -0.83)) : false };
@@ -472,11 +507,12 @@ class Home3DCard extends HTMLElement {
     E.to = (id && !this._peek && this._hass?.states[id] ? this._hass.states[id].state === "on" : this._sunNow().down) ? 1 : 0;
     let tint = null; for (const q of E.seasons) { const { from, to } = q.s, on = from <= to ? md >= from && md <= to : md >= from || md <= to; if (q.g.visible !== on) { q.g.visible = on; E.k = -1; } if (on && q.s.porch) tint = q.s.porch; }
     if (E.porch) E.porch.color.copy(tint ? new THREE.Color(tint) : E.porchBase);
-    if (E.k < 0 || this._view !== "outside" || !E.ready) { E.ready = 1; this._extSet(E.to); }
+    if (E.k < 0 || !this._isOut() || !E.ready) { E.ready = 1; this._extSet(E.to); }
   }
   _ground(x, y) {
     const t = this._house.exterior?.terrain; if (!t) return 0;
-    return lerp(t.high, t.low, smooth((t.y0 - y) / (t.y0 - t.y1)) * smooth((x - t.x0) / (t.x1 - t.x0)));
+    const up = t.rise ? t.rise.h * smooth((t.rise.y0 - y) / (t.rise.y0 - t.rise.y1)) : 0;
+    return lerp(t.high, t.low, smooth((t.y0 - y) / (t.y0 - t.y1)) * smooth((x - t.x0) / (t.x1 - t.x0))) + up;
   }
 
   /* ---------- the car ---------- */
@@ -510,7 +546,7 @@ class Home3DCard extends HTMLElement {
   _color(s) { const c = s.attributes.rgb_color || [255, 214, 160]; return new THREE.Color(c[0] / 255, c[1] / 255, c[2] / 255).convertSRGBToLinear(); }
   _sync() {
     const h = this._hass, H = this._house;
-    const sig = Object.values(h.states).filter((s) => /^(light|media_player|lock|sun|device_tracker)\./.test(s.entity_id) || /motion|occupancy|ev_battery|ev_charg/.test(s.entity_id)).map((s) => s.entity_id + s.last_updated).join();
+    const sig = Object.values(h.states).filter((s) => /^(light|media_player|lock|sun|device_tracker|weather)\./.test(s.entity_id) || /motion|occupancy|ev_battery|ev_charg/.test(s.entity_id)).map((s) => s.entity_id + s.last_updated).join();
     if (sig === this._sig && this._ents === h.entities) return;
     this._sig = sig; this._ents = h.entities;
     for (const r of Object.values(this._rooms)) {
@@ -552,7 +588,7 @@ class Home3DCard extends HTMLElement {
   _light() {
     const now = this._sunNow(), el = now.el, az = (now.az * Math.PI) / 180; this._extSync();
     const day = smooth((el + 6) / 16), gold = Math.exp(-(((el - 1) / (el < 1 ? 4.5 : 7)) ** 2));
-    const inside = this._view !== "outside";
+    const inside = !this._isOut();
     // The front of the house faces +z. "facing" is the compass direction of the front.
     const face = ((this._house.facing ?? 180) * Math.PI) / 180, a = az - face;
     this._sun.position.set(-Math.sin(a) * 90, Math.max(14, Math.sin((el * Math.PI) / 180) * 110), Math.cos(a) * 90 + 20);
@@ -565,7 +601,11 @@ class Home3DCard extends HTMLElement {
     this._hemi.intensity = inside ? 0.45 + 0.1 * day : 0.34 + 0.5 * day; this._hemi.color.set(inside ? "#a9b6cc" : "#6f86ad").lerp(new THREE.Color("#eaf3ff"), day);
     const low = new THREE.Color("#1d2f5c").lerp(new THREE.Color("#c4dcef"), day).lerp(new THREE.Color("#f3a56c"), gold * 0.7), top = new THREE.Color("#050b1f").lerp(new THREE.Color("#5d9bd8"), day).lerp(new THREE.Color("#46608f"), gold * 0.5);
     const k = this._fk || 1; this._scene.background = inside ? new THREE.Color("#14171c") : low; this._scene.fog = inside ? null : new THREE.Fog(low.clone().multiplyScalar(lerp(0.3, 1, day)), 150 * k, 390 * k);
-    if (this._sky) { this._sky.u.top.value.copy(top); this._sky.u.low.value.copy(low); const n = smooth((-el - 3) / 9); this._sky.stars.material.opacity = 0.9 * n; this._sky.moon.material.opacity = smooth((4 - el) / 8); this._sky.glow.material.opacity = 0.5 * n * this._sky.full; }
+    if (this._sky) { this._sky.u.top.value.copy(top); this._sky.u.low.value.copy(low); const n = smooth((-el - 3) / 9); this._sky.stars.material.opacity = 0.9 * n; this._sky.moon.material.opacity = smooth((4 - el) / 8); this._sky.glow.material.opacity = 0.5 * n * this._sky.full;
+      const w = Object.values(this._hass?.states || {}).find((q) => q.entity_id.startsWith("weather."))?.state, cov = { sunny: 0.28, "clear-night": 0.2, partlycloudy: 0.52, windy: 0.4, cloudy: 0.82, fog: 0.9, rainy: 0.88, pouring: 0.95, lightning: 0.9, "lightning-rainy": 0.95, snowy: 0.88, "snowy-rainy": 0.9, hail: 0.9, "windy-variant": 0.6 }[w] ?? 0.32, u = this._sky.u, dull = smooth((cov - 0.6) / 0.3);
+      u.cov.value = cov; u.lit.value.set("#26304c").lerp(new THREE.Color("#ffffff"), day).lerp(new THREE.Color("#ffb98a"), gold * 0.75).multiplyScalar(1 - 0.22 * dull); u.shade.value.set("#10172b").lerp(new THREE.Color("#a9bccd"), day).lerp(new THREE.Color("#8d6f86"), gold * 0.6).multiplyScalar(1 - 0.2 * dull);
+      this._sky.stars.material.opacity *= 1 - 0.75 * cov; this._sky.moon.material.opacity *= 1 - 0.7 * dull; this._reflect(); }
+    this._yardSync();
   }
   _chrome() {
     const h = this._hass, chips = [];
@@ -574,13 +614,15 @@ class Home3DCard extends HTMLElement {
     if (this._motion.length) chips.push(`<button class="chip" data-a="more" data-v="${esc(this._motion[0].entity_id)}">Motion: ${esc((h.areas[h.entities[this._motion[0].entity_id]?.area_id || h.devices[h.entities[this._motion[0].entity_id]?.device_id]?.area_id]?.name) || "somewhere")}</button>`);
     this._html(".chips", chips.join(""));
     const ids = this._viewLights(), on = ids.filter((id) => h.states[id]?.state === "on").length;
-    this._html(".left", this._edit ? `<button class="quiet">Drag each light to its spot</button>` : on ? `<button class="quiet" data-a="alloff">${on} light${on > 1 ? "s" : ""} on. Turn off</button>` : `<button class="quiet" disabled>All lights off</button>`);
-    const canEdit = h.user?.is_admin && !["outside", "all"].includes(this._view);
-    if (this._view === "outside" && this._ext) { this._html(".right", `<button class="quiet" data-a="peek">${this._peek ? "Back to live" : this._sunNow().down ? "See by day" : "See at night"}</button>`); return; }
+    const yard = (this._strands || []).map((q) => q.entity).filter((id) => h.states[id] && h.states[id].state !== "unavailable"), lit = yard.some((id) => h.states[id].state === "on");
+    if (this._view === "back" && yard.length) this._html(".left", `<button class="quiet" data-a="yard">${lit ? "Turn off the floodlights" : "Turn on the floodlights"}</button>`);
+    else this._html(".left", this._edit ? `<button class="quiet">Drag each light to its spot</button>` : on ? `<button class="quiet" data-a="alloff">${on} light${on > 1 ? "s" : ""} on. Turn off</button>` : `<button class="quiet" disabled>All lights off</button>`);
+    const canEdit = h.user?.is_admin && !(this._isOut() || this._view === "all");
+    if (this._isOut() && this._ext) { this._html(".right", `<button class="quiet" data-a="peek">${this._peek ? "Back to live" : this._sunNow().down ? "See by day" : "See at night"}</button>`); return; }
     this._html(".right", canEdit ? `<button class="quiet" data-a="edit">${this._edit ? "Done" : "Move lights"}</button>` : "");
   }
   _html(sel, html) { const el = this._q(sel); if (el && el._h !== html) { el._h = html; el.innerHTML = html; } }
-  _viewLights() { const all = ["outside", "all"].includes(this._view); return Object.values(this._rooms).filter((r) => all || r.fid === this._view).flatMap((r) => r.ids || []); }
+  _viewLights() { const all = (this._isOut() || this._view === "all"); return Object.values(this._rooms).filter((r) => all || r.fid === this._view).flatMap((r) => r.ids || []); }
 
   /* ---------- room panel ---------- */
   _sheet() {
@@ -619,12 +661,13 @@ class Home3DCard extends HTMLElement {
     else if (a === "alloff") this._call("turn_off", this._viewLights().filter((id) => this._hass.states[id].state === "on"));
     else if (a === "car") { history.pushState(null, "", this._config.car_path); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }
     else if (a === "more") this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: v } }));
+    else if (a === "yard") { const ids = this._strands.map((q) => q.entity).filter((id) => this._hass.states[id] && this._hass.states[id].state !== "unavailable"), lit = ids.filter((id) => this._hass.states[id].state === "on"); this._call(lit.length ? "turn_off" : "turn_on", lit.length ? lit : ids); }
     else if (a === "edit") { this._edit = !this._edit; this._sel = null; this._sheet(); this._chrome(); this._dirty = 2; }
   }
 
   /* ---------- camera and picking ---------- */
   _applyView(now) {
-    const v = this._view, out = v === "outside", floors = [...this._house.floors].sort((a, b) => a.level - b.level);
+    const v = this._view, out = this._isOut(), floors = [...this._house.floors].sort((a, b) => a.level - b.level);
     this._out.visible = out; if (this._ctl) this._ctl.maxPolarAngle = out ? 1.6 : 1.45;
     floors.forEach((f, i) => { const g = this._groups[f.id]; g.visible = v === "all" || v === f.id; g.userData.to = v === "all" ? (i - (floors.length - 1) / 2) * LV.gap : 0; g.position.y = now || v !== "all" ? g.userData.to : 0; });
     this._r.shadowMap.needsUpdate = true;
@@ -635,7 +678,7 @@ class Home3DCard extends HTMLElement {
   }
   _go(v, now) {
     if (!this._cam) return;
-    const c = this._house.views?.[v] || {}, a = this._cam.aspect || 1, fit = this._lite ? 1.12 : 1.45, k = a < fit ? Math.min(3, fit / a) : 1;
+    const a = this._cam.aspect || 1, w = this._house.views?.[v] || {}, c = a < 0.9 && w.tall ? { ...w, ...w.tall } : w, fit = this._lite ? 1.12 : 1.45, k = a < fit ? Math.min(c.fit || 3, fit / a) : 1;
     if (this._scene.fog) { this._scene.fog.near = 150 * k; this._scene.fog.far = 390 * k; } this._fk = k;
     const at = new THREE.Vector3(...(c.look || [0, 0, 0])), from = new THREE.Vector3(...(c.from || [10, 62, 52]));
     from.sub(at).multiplyScalar(k).add(at);
@@ -651,6 +694,7 @@ class Home3DCard extends HTMLElement {
   _tap(e) {
     if (this._lite) { this.dispatchEvent(new CustomEvent("scene-tap", { bubbles: true, composed: true })); return; }
     if (this._edit) return;
+    if (this._view === "back") { const id = this._hit(e)?.object.userData.strand; if (id) this._call("toggle", [id]); return; }
     if (this._view === "outside") { this._act("view", this._house.enter || this._house.floors[0].id); return; }
     const u = this._hit(e)?.object.userData;
     if (!u) { this._sel = null; this._sheet(); return; }
@@ -676,7 +720,7 @@ class Home3DCard extends HTMLElement {
   }
   _labelSet() {
     const box = this._q(".labels"); box.innerHTML = ""; this._labels = {};
-    if (this._view === "outside") return;
+    if (this._isOut()) return;
     for (const r of Object.values(this._rooms)) if ((this._view === "all" ? r.area : r.fid === this._view) && !r.nolabel) { const s = document.createElement("span"); s.textContent = r.name; box.append(s); this._labels[r.id] = s; }
   }
   _drawLabels() {
@@ -700,10 +744,11 @@ class Home3DCard extends HTMLElement {
       if (!this._scene || document.hidden) return;
       if (this._fly) { const f = this._fly; f.t = still ? 1 : Math.min(1, f.t + dt / (f.slow || 1.1)); const k = smooth(f.t); this._cam.position.lerpVectors(f.p0, f.p1, k); this._ctl.target.lerpVectors(f.a0, f.a1, k); if (f.t >= 1) this._fly = null; this._dirty = 2; }
       for (const g of Object.values(this._groups)) if (Math.abs(g.position.y - g.userData.to) > 0.02) { g.position.y = still ? g.userData.to : lerp(g.position.y, g.userData.to, 1 - Math.exp(-dt * 6)); this._r.shadowMap.needsUpdate = true; this._dirty = 2; }
-      if (this._eye?.visible && this._carHome && this._view !== "outside" && !still && this._groups[this._house.car.floor]?.visible) { const z = Math.sin(now / 420) * 1.75; this._eyeDot.position.z = z; this._eyeHalo.position.z = z; this._dirty = Math.max(this._dirty, 1); }
+      if (this._eye?.visible && this._carHome && !this._isOut() && !still && this._groups[this._house.car.floor]?.visible) { const z = Math.sin(now / 420) * 1.75; this._eyeDot.position.z = z; this._eyeHalo.position.z = z; this._dirty = Math.max(this._dirty, 1); }
       if (this._charging && this._carG?.visible && !still) { this._carGlow.material.opacity = 0.35 + 0.25 * Math.sin(now / 500); this._dirty = Math.max(this._dirty, 1); } else if (this._carGlow) this._carGlow.material.opacity = this._charging ? 0.5 : 0;
-      const E = this._ext; if (E && this._view === "outside") { if (E.k !== E.to) this._extSet(still ? E.to : E.to > E.k ? Math.min(1, E.k + dt / 2.2) : Math.max(0, E.k - dt / 2.2), now / 1000); else if (E.k === 1 && !still && now - (E.tw || 0) > 220 && E.seasons.some((q) => q.g.visible && q.im)) { E.tw = now; this._extSet(1, now / 1000); } }
-      this._ctl.update(); if (this._view === "outside" && this._cam.position.y < 4) this._cam.position.y = 4;
+      const E = this._ext; if (E && this._isOut()) { if (E.k !== E.to) this._extSet(still ? E.to : E.to > E.k ? Math.min(1, E.k + dt / 2.2) : Math.max(0, E.k - dt / 2.2), now / 1000); else if (E.k === 1 && !still && now - (E.tw || 0) > 220 && E.seasons.some((q) => q.g.visible && q.im)) { E.tw = now; this._extSet(1, now / 1000); } }
+      if (!this._lite && !still && this._isOut() && this._yu && now - (this._sw || 0) > 42) { this._sw = now; const w = Object.values(this._hass?.states || {}).find((q) => q.entity_id.startsWith("weather."))?.attributes.wind_speed ?? 5; this._yu.yT.value = now / 1000; this._yu.yW.value = 0.35 + Math.min(1.5, w / 14); this._dirty = Math.max(this._dirty, 1); }
+      this._ctl.update(); if (this._isOut() && this._cam.position.y < 3) this._cam.position.y = 3;
       if (this._dirty > 0) { this._dirty--; this._r.render(this._scene, this._cam); this._drawLabels(); }
     };
     this._raf = requestAnimationFrame(tick);
