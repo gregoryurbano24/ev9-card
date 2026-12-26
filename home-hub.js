@@ -36,7 +36,7 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .floor h2 small{font-size:14px;font-weight:500;color:#a6acbb}
 .floor h2::after{content:"";flex:1;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--f,#3a3d4c),transparent);box-shadow:0 0 12px var(--f,transparent)}
 .rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:12px}
-.room{position:relative;overflow:hidden;min-height:138px;border-radius:22px;background:#11121b;isolation:isolate;transition:box-shadow .8s;box-shadow:inset 0 0 0 1px #ffffff14}
+.room{position:relative;overflow:hidden;min-height:158px;border-radius:22px;background:#11121b;isolation:isolate;transition:box-shadow .8s;box-shadow:inset 0 0 0 1px #ffffff14}
 .room.on{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--l) 55%,transparent),0 0 26px -10px var(--l)}
 .room::before{content:"";position:absolute;inset:0;z-index:-1;opacity:0;transition:opacity .9s;background:radial-gradient(90% 105% at 50% 118%,var(--l),transparent 72%),radial-gradient(60% 60% at 100% 0,color-mix(in srgb,var(--l) 45%,transparent),transparent)}
 .room.on::before{opacity:var(--k,.6)}
