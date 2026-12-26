@@ -2,6 +2,9 @@
 import * as THREE from "three";
 
 const rng = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+// Once a picture or shape is on the graphics chip, the copy in regular memory is not needed any more.
+export const freeAfterUpload = (t) => { t.onUpdate = () => { const c = t.image; t.onUpdate = null; if (c?.getContext) setTimeout(() => { t.source.data = { width: c.width, height: c.height, spent: true }; c.width = c.height = 0; }, 0); }; return t; };
+export const lean = (g) => { if (!g || g.userData.lean) return; g.userData.lean = 1; g.computeBoundingSphere(); g.computeBoundingBox(); for (const a of Object.values(g.attributes)) a.onUpload(function () { this.array = new this.array.constructor(0); }); };
 const V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
 
 /* ---------- time of year ---------- */
@@ -11,7 +14,7 @@ const TURF = ["#9f9c78", "#a09d79", "#93a06c", "#7f9c62", "#76975a", "#729456", 
 export function season(month) { return { m: month, leaf: LEAF[month], tones: TONE[month], turf: TURF[month], bloom: month >= 2 && month <= 4 }; }
 
 /* ---------- drawn textures ---------- */
-const tex = (w, h, draw, color = true) => { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (color) t.colorSpace = THREE.SRGBColorSpace; return t; };
+const tex = (w, h, draw, color = true) => { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; if (color) t.colorSpace = THREE.SRGBColorSpace; return freeAfterUpload(t); };
 // The outline and the shading are separate pictures, so edges never pick up a dark fringe.
 function foliage(kind, seed) {
   const cut = (shade) => (g, w) => {
@@ -34,7 +37,7 @@ const bark = (a, b, seed) => tex(128, 256, (g, w, h) => { const r = rng(seed); g
 
 /* ---------- light and wind shared by everything in the yard ---------- */
 export function yardUniforms(n) { const N = Math.max(1, n); return { n: N, yT: { value: 0 }, yW: { value: 0 }, yOn: { value: 0 }, yP: { value: Array.from({ length: N }, () => V(0, -999, 0)) }, yC: { value: Array.from({ length: N }, () => new THREE.Color(0, 0, 0)) }, yD: { value: V(0, 0.8, -0.6).normalize() } }; }
-export function inYard(mat, U, { wrap = 0.35, sway = 0, both = false, ground = false, extra } = {}) {
+export function inYard(mat, U, { wrap = 0.35, sway = 0, both = false, ground = false, far = false, extra } = {}) {
   mat.onBeforeCompile = (s) => {
     for (const k of ["yT", "yW", "yOn", "yP", "yC", "yD"]) s.uniforms[k] = U[k]; if (extra) Object.assign(s.uniforms, extra);
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vYp;uniform float yT,yW;").replace("#include <begin_vertex>", `#include <begin_vertex>
@@ -57,9 +60,10 @@ float yM=smoothstep(yE+5.,yE-7.,vYp.z+(yN(vYp.xz*.09)-.5)*16.);diffuseColor.rgb=
 diffuseColor.rgb*=.74+.34*yN(vYp.xz*.045)+.2*yN(vYp.xz*.21);`);
     if (both) f = f.replace("#include <alphamap_fragment>", "diffuseColor.a*=texture2D(alphaMap,vAlphaMapUv,-1.5).g;");
     if (both) f = f.replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("gl_FrontFacing ? 1.0 : - 1.0", "1.0"));
+    if (far) f = f.replace("#include <lights_fragment_begin>", THREE.ShaderChunk.lights_fragment_begin.replace("( NUM_POINT_LIGHTS > 0 )", "( 0 > 1 )").replace("( NUM_SPOT_LIGHTS > 0 )", "( 0 > 1 )"));
     s.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => [U.n, wrap, sway, both, ground].join();
+  mat.customProgramCacheKey = () => [U.n, wrap, sway, both, ground, far].join();
   return mat;
 }
 
@@ -126,13 +130,13 @@ function shrub(seed) {
 }
 
 /* ---------- putting it all in place ---------- */
-export function plant(G, E, { X, Z, ground, month, U }) {
+export function plant(G, E, { X, Z, ground, month, U, share = 1 }) {
   const S = season(month), r = rng(77), dark = {}, out = { S };
   const L = foliage("leaf", 3), N = foliage("pine", 5), T = foliage("twig", 9), B = foliage("small", 12);
-  const leafMat = (t, o = {}, at = 0.32) => inYard(new THREE.MeshLambertMaterial({ ...t, vertexColors: true, side: THREE.DoubleSide, alphaTest: at, alphaToCoverage: true, ...o }), U, { wrap: 0.55, sway: 2, both: true });
-  const M = { leaf: leafMat(L), pine: leafMat(N), twig: leafMat(T, { color: "#a5937f" }, 0.16), shrub: inYard(new THREE.MeshLambertMaterial({ ...B, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.32, alphaToCoverage: true }), U, { wrap: 0.5, both: true }), core: inYard(new THREE.MeshLambertMaterial({ color: "#1c2a16" }), U), oak: inYard(new THREE.MeshLambertMaterial({ map: bark("#6e6256", "#8b7e70", 21) }), U, { wrap: 0.25, sway: 1 }), pineBark: inYard(new THREE.MeshLambertMaterial({ map: bark("#6b4b39", "#94705a", 23) }), U, { wrap: 0.25, sway: 1 }) };
+  const leafMat = (t, o = {}, at = 0.32) => inYard(new THREE.MeshLambertMaterial({ ...t, vertexColors: true, side: THREE.DoubleSide, alphaTest: at, alphaToCoverage: true, ...o }), U, { wrap: 0.55, sway: 2, both: true, far: true });
+  const M = { leaf: leafMat(L), pine: leafMat(N), twig: leafMat(T, { color: "#a5937f" }, 0.16), shrub: inYard(new THREE.MeshLambertMaterial({ ...B, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.32, alphaToCoverage: true }), U, { wrap: 0.5, both: true }), core: inYard(new THREE.MeshLambertMaterial({ color: "#1c2a16" }), U), oak: inYard(new THREE.MeshLambertMaterial({ map: bark("#6e6256", "#8b7e70", 21) }), U, { wrap: 0.25, sway: 1, far: true }), pineBark: inYard(new THREE.MeshLambertMaterial({ map: bark("#6b4b39", "#94705a", 23) }), U, { wrap: 0.25, sway: 1, far: true }) };
   const kinds = { oak: [hardwood(11), hardwood(29, { low: 0.38, wide: 0.21 }), hardwood(47, { low: 0.26, wide: 0.29 })], pine: [pine(5), pine(17)], small: [hardwood(61, { low: 0.24, wide: 0.36, stems: 4, girth: 0.03, leafSize: 0.15 }), hardwood(83, { low: 0.24, wide: 0.34, girth: 0.02, leafSize: 0.14 })] };
-  const spots = {}; (E.trees || []).forEach((t, i) => { const kind = t[3] || ((i * 7) % 5 < 2 ? "pine" : "oak"), v = (t[4] ?? i) % kinds[kind].length; (spots[kind + v] ||= { kind, g: kinds[kind][v], list: [] }).list.push(t); });
+  const spots = {}; (E.trees || []).forEach((t, i) => { if (share < 1 && i > 20 && (i * 0.618) % 1 > share) return; const kind = t[3] || ((i * 7) % 5 < 2 ? "pine" : "oak"), v = (t[4] ?? i) % kinds[kind].length; (spots[kind + v] ||= { kind, g: kinds[kind][v], list: [] }).list.push(t); });
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
   for (const { kind, g, list } of Object.values(spots)) {
     const evergreen = kind === "pine", parts = [[g.wood, evergreen ? M.pineBark : M.oak], ...(g.twig ? [[g.twig, M.twig]] : []), [g.leaf, evergreen ? M.pine : M.leaf]];
