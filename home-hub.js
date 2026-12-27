@@ -12,13 +12,16 @@ ha-card{display:block;border:0;border-radius:0;overflow:hidden;background:#07070
 button,a{font:inherit;color:inherit;text-decoration:none;cursor:pointer}
 button{border:0;background:none}
 button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
-.hero{position:relative;height:clamp(400px,56vh,620px);overflow:hidden;isolation:isolate;background:#0b1430}
-.scene{position:absolute;inset:0;z-index:-2}
-.scene>*{position:absolute;inset:0;display:block;width:100%;height:100%}
-.scene{cursor:pointer}.scene img{object-fit:cover;transition:opacity .6s}.scene img.new{opacity:0}.scene home-3d-view{visibility:hidden}
-.tag{position:absolute;z-index:-1;transform:translate(-50%,-100%);padding:7px 12px;border-radius:10px;background:#0a0f14d9;box-shadow:inset 0 0 0 1px var(--e),0 0 18px -4px var(--e);font-size:14px;line-height:1.3;white-space:nowrap;pointer-events:none}.tag:empty{display:none}.tag b{display:block;color:var(--e)}.tag span{display:block;font-size:13px;color:#e6eaf0}
-.spot{position:absolute;z-index:-1;width:190px;height:70px;margin:-35px 0 0 -95px;border-radius:50%;pointer-events:none;background:radial-gradient(closest-side,color-mix(in srgb,var(--e) 55%,transparent),transparent);mix-blend-mode:screen;animation:chg 2.4s ease-in-out infinite}@keyframes chg{0%,100%{opacity:.15;transform:scale(.8)}50%{opacity:.9;transform:scale(1.1)}}
-.hero::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(90deg,#05060dd9 0,#05060d70 30%,transparent 52%),linear-gradient(transparent 62%,#07070c)}
+.hero{position:relative;height:clamp(420px,60vh,680px);overflow:hidden;isolation:isolate;background:#0b1430}
+.scene{position:absolute;inset:0;z-index:-3}
+.scene{cursor:pointer}.scene>*{position:absolute;inset:0;display:block;width:100%;height:100%}
+.scene img{object-fit:cover;opacity:0;transition:opacity 1.2s;will-change:transform}.scene img.on{opacity:1}
+.scene home-3d-view{opacity:0;transition:opacity .7s;z-index:1}.flying .scene home-3d-view{opacity:1}
+.mark{position:absolute;inset:0;z-index:-1;pointer-events:none;transition:opacity .5s}.mark.off,.flying .mark{opacity:0}
+.fly{position:absolute;right:16px;top:16px;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:#0a0c16b8;box-shadow:inset 0 0 0 1px #ffffff2b;transition:opacity .4s}.fly ha-icon{--mdc-icon-size:24px;width:24px;height:24px;color:#fff}.fly:active{transform:scale(.95)}.flying .fly{opacity:0;pointer-events:none}.fly[hidden]{display:none}
+.tag{position:absolute;transform:translate(-50%,-100%);padding:7px 12px;border-radius:10px;background:#0a0f14d9;box-shadow:inset 0 0 0 1px var(--e),0 0 18px -4px var(--e);font-size:14px;line-height:1.3;white-space:nowrap;pointer-events:none}.tag:empty{display:none}.tag b{display:block;color:var(--e)}.tag span{display:block;font-size:13px;color:#e6eaf0}
+.spot{position:absolute;width:190px;height:70px;margin:-35px 0 0 -95px;border-radius:50%;pointer-events:none;background:radial-gradient(closest-side,color-mix(in srgb,var(--e) 55%,transparent),transparent);mix-blend-mode:screen;animation:chg 2.4s ease-in-out infinite}@keyframes chg{0%,100%{opacity:.15;transform:scale(.8)}50%{opacity:.9;transform:scale(1.1)}}
+.hero::after{content:"";position:absolute;inset:0;z-index:-2;pointer-events:none;background:linear-gradient(90deg,#05060dd9 0,#05060d70 30%,transparent 52%),linear-gradient(transparent 62%,#07070c)}
 .hero.day::after{background:linear-gradient(90deg,#0b2340b8 0,#0b234066 28%,transparent 50%),linear-gradient(transparent 70%,#07070c)}
 .hi{position:absolute;left:32px;top:26px;max-width:56%;pointer-events:none}
 .hi h1{margin:0;font-size:22px;font-weight:600}
@@ -66,7 +69,7 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .side{display:grid;gap:12px;align-content:start}
 @container (min-width:621px) and (max-width:1320px){.days>div:nth-child(5){display:none}}
 /* retro digital dash */
-.dash .hero::after{background:linear-gradient(90deg,#000000d9 0,#0000006b 21%,transparent 38%),linear-gradient(transparent 62%,#000)}
+.dash .hero::after{background:linear-gradient(90deg,#000000d9 0,#0000006b 20%,transparent 33%),linear-gradient(transparent 62%,#000)}
 ha-card.dash{background:#000}
 .dash .clock{display:flex;align-items:flex-end;gap:10px;text-shadow:none;margin:12px 0 14px}.dash .clock small{font-size:24px;line-height:1;margin:0;color:var(--n2);text-shadow:0 0 12px var(--n1)}
 .dash .car{background:radial-gradient(70% 62% at 62% 92%,color-mix(in srgb,var(--n1) 52%,#000),transparent 78%),#000;padding-top:36px;min-height:256px;border-radius:16px}
@@ -83,7 +86,8 @@ ha-card.dash{background:#000}
 .err{margin:0 32px;padding:12px 16px;border-radius:14px;background:#5a241b}.err:empty{display:none}
 @container (min-width:980px){.body{grid-template-columns:minmax(0,1fr) 350px;align-items:start}}
 @container (max-width:620px){
- .hero{height:540px}.hero::after,.hero.day::after{background:linear-gradient(#05060de0 0,#05060d8c 34%,transparent 56%),linear-gradient(transparent 74%,#07070c)}
+ .hero{height:570px}.hero::after,.hero.day::after{background:linear-gradient(#05060de0 0,#05060d8c 34%,transparent 56%),linear-gradient(transparent 74%,#07070c)}
+ .dash .hero::after{background:linear-gradient(#000000cc 0,#00000070 32%,transparent 46%),linear-gradient(transparent 80%,#000)}
  .hi{left:18px;top:18px;max-width:none}.clock{font-size:82px}.wx{margin-top:12px}
  .days{display:none}.pills{left:16px;right:16px;bottom:12px}.pill{padding:0 14px;font-size:14px}
  .body{padding:14px 16px 32px;gap:22px}.rooms{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.err{margin:0 16px}.side{order:-1}
@@ -97,14 +101,14 @@ const LOOK = () => window.ev9Look || { css: "", id: () => "red", dash: () => fal
 class HomeHubCard extends HTMLElement {
   static getStubConfig() { return {}; }
   static getConfigForm() {
-    return { schema: [{ name: "house_from", selector: { text: {} } }, { name: "house_path", selector: { text: {} } }, { name: "car_path", selector: { text: {} } }, { name: "car_image", selector: { image: { original: true } } }, { name: "neon", selector: { text: {} } }, { name: "dash", default: true, selector: { boolean: {} } }],
-      computeLabel: (s) => ({ house_from: "Dashboard that holds your 3D house (its address, such as home-3d)", house_path: "Page to open when the house is tapped", car_path: "Page to open when the car is tapped", car_image: "Photo of your car", neon: "Neon color: red, auto, miami, ice, violet, toxic, ember or rainbow (a color chosen on the EV9 page wins)", dash: "Retro digital dash" })[s.name] };
+    return { schema: [{ name: "house_from", selector: { text: {} } }, { name: "house_path", selector: { text: {} } }, { name: "car_path", selector: { text: {} } }, { name: "car_image", selector: { image: { original: true } } }, { name: "neon", selector: { text: {} } }, { name: "dash", default: true, selector: { boolean: {} } }, { name: "tour", default: true, selector: { boolean: {} } }],
+      computeLabel: (s) => ({ house_from: "Dashboard that holds your 3D house (its address, such as home-3d)", house_path: "Page to open when the house is tapped", car_path: "Page to open when the car is tapped", car_image: "Photo of your car", neon: "Neon color: red, auto, miami, ice, violet, toxic, ember or rainbow (a color chosen on the EV9 page wins)", dash: "Retro digital dash", tour: "Move the camera: a flight when the page opens, then different angles" })[s.name] };
   }
   constructor() {
     super(); this.attachShadow({ mode: "open" }); this._p = {};
     this.shadowRoot.addEventListener("click", (e) => { const b = e.target.closest("[data-a]"); if (b) { e.preventDefault(); this._act(b.dataset.a, b.dataset.v); } });
     this.shadowRoot.addEventListener("click", (e) => { if (e.target.closest(".hero") && !e.target.closest("[data-a]") && this._config.house_path) this._go(this._config.house_path); });
-    this._vis = () => { if (!document.hidden) this._look(); };
+    this._vis = () => { if (document.hidden) { clearTimeout(this._turn); this._gone = Date.now(); } else { this._look(this._gone && Date.now() - this._gone > 6e5); this._next(9000); } };
   }
   setConfig(c) { this._config = c || {}; this._built = false; this._p = {}; if (this._hass) this._draw(); }
   set hass(h) { this._hass = h; this._forecast();
@@ -116,22 +120,22 @@ class HomeHubCard extends HTMLElement {
   getCardSize() { return 16; }
   getGridOptions() { return { columns: "full", rows: "auto" }; }
   connectedCallback() { document.addEventListener("visibilitychange", this._vis); this._t = setInterval(() => this._time(), 5000); if (this._hass) { this._draw(); this._forecast(); } }
-  disconnectedCallback() { document.removeEventListener("visibilitychange", this._vis); this._ro?.disconnect(); this._ro = null; clearTimeout(this._later); this._put(); this._built = false; this._p = {}; clearInterval(this._t); clearTimeout(this._st); this._sure = false; this._fc?.then((u) => u && u()).catch(() => {}); this._fc = null; }
+  disconnectedCallback() { document.removeEventListener("visibilitychange", this._vis); this._ro?.disconnect(); this._ro = null; clearTimeout(this._later); clearTimeout(this._turn); this._put(); this._built = false; this._p = {}; clearInterval(this._t); clearTimeout(this._st); this._sure = false; this._fc?.then((u) => u && u()).catch(() => {}); this._fc = null; }
 
   _q(s) { return this.shadowRoot.querySelector(s); }
   _set(sel, html) { if (this._p[sel] === html) return; const f = this.shadowRoot.activeElement; const k = f?.dataset?.a && `[data-a="${f.dataset.a}"][data-v="${CSS_esc(f.dataset.v || "")}"]`; this._p[sel] = html; const el = this._q(sel); el.innerHTML = html; if (k && !this.shadowRoot.activeElement) el.querySelector(k)?.focus(); }
   _go(path) { history.pushState(null, "", path); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }
-  /* The house on this page is a picture. The 3D model is only built for a moment when something you would see has changed
-   * (lights, cars, charging, weather, the sun), then it is put away again so it holds no memory. */
+  /* The house on this page is a set of pictures from different angles. The 3D model is only built for the opening flight, or for a
+   * moment when something you would see has changed (lights, cars, charging, weather, the sun). Then it is put away and holds no memory. */
   async _house() {
     const from = this._config.house_from; if (!from) return;
-    this._pic(true);
-    this._ro = new ResizeObserver(() => { const w = this.clientWidth; if (w && Math.abs(w - (this._rw || 0)) > 24) { this._rw = w; this._pic(true); this._look(); } }); this._ro.observe(this);
+    this._recall();
+    this._ro = new ResizeObserver(() => { const w = this.clientWidth; if (w && Math.abs(w - (this._rw || 0)) > 24) { this._rw = w; this._recall(); this._look(); } }); this._ro.observe(this);
     try {
       const c = await this._hass.callWS({ type: "lovelace/config", url_path: from });
       const find = (o) => { if (o?.type === "custom:home-3d-card" && o.house) return o.house; for (const v of Object.values(o || {})) if (v && typeof v === "object") { const f = find(v); if (f) return f; } };
       this._plan = find(c); if (!this._plan) return;
-      let k = 7; for (const ch of JSON.stringify(this._plan)) k = (k * 31 + ch.charCodeAt(0)) | 0; this._planId = k; this._look();
+      let k = 7; for (const ch of JSON.stringify(this._plan)) k = (k * 31 + ch.charCodeAt(0)) | 0; this._planId = k; this._q(".fly").hidden = false; this._look(true);
     } catch (e) { console.warn("Home Hub: no 3D house", e); }
   }
   // Everything that would make the picture look different, rounded so that small drifts don't count.
@@ -140,43 +144,75 @@ class HomeHubCard extends HTMLElement {
     const lights = Object.values(h.states).filter((s) => s.entity_id.startsWith("light.") && !s.attributes.is_hue_group && s.state === "on").map((s) => s.entity_id + r(s.attributes.brightness ?? 255, 85) + (s.attributes.rgb_color || []).map((v) => r(v, 64)).join("")).sort().join();
     return [LOOK().version, this._planId, r(hero.clientWidth, 24), r(hero.clientHeight, 24), el < -12 ? "night" : r(el, Math.abs(el) < 12 ? 3 : 10), Object.values(h.states).find((s) => s.entity_id.startsWith("weather."))?.state, car?.loc, car?.lock === "unlocked", e.on, e.plug, r(e.pct ?? 0, 10), LOOK().id(), LOOK().colors(LOOK().id())[0], lights, new Date().getMonth()].join("|");
   }
-  _look() {
+  _calm() { return this._config.tour === false || matchMedia("(prefers-reduced-motion:reduce)").matches; }
+  _look(open) {
     if (!this._plan || !this._built || !this.isConnected || document.hidden) return;
-    const key = this._sees(); if (key === this._shown || key === this._want) return; this._want = key;
-    // The first picture comes right after the page has settled. Later ones wait until you have finished tapping.
-    clearTimeout(this._later); this._later = setTimeout(() => this._shoot(), this._live ? 250 : this._shown === undefined ? 700 : 1500);
+    const key = this._sees(), fly = open && !this._calm() && Date.now() - (HomeHubCard.flew || 0) > 9e4;
+    if (fly) this._fly = true;
+    if (!fly && (key === this._want || (key === this._shown && (this._calm() || this._set3)))) return; this._want = key;
+    // The first pictures come right after the page has settled. Later ones wait until you have finished tapping.
+    clearTimeout(this._later); this._later = setTimeout(() => this._shoot(), fly || this._shown === undefined ? 600 : this._live ? 300 : 1500);
+  }
+  // The part of the picture that is free: beside the clock on a wide screen, below it on a phone.
+  _room3() {
+    const b = this._q(".hero").getBoundingClientRect(), t = this._q(".hi").getBoundingClientRect(), d = this._q(".days").getBoundingClientRect(), p = this._q(".pills").getBoundingClientRect(), low = Math.min(0.94, (p.top - b.top - 8) / b.height);
+    return b.width > 620 ? [Math.min(0.42, (Math.max(...[...this._q(".hi").children].map((c) => { const r = document.createRange(); r.selectNodeContents(c); return r.getBoundingClientRect().right; }), d.right) - b.left + 14) / b.width), 0.09, 0.985, Math.max(0.86, low)] : [0.02, Math.min(0.56, (t.bottom - b.top + 14) / b.height), 0.98, low];
   }
   async _shoot() {
+    if (this._busy) { this._again = true; return; } this._busy = true; const hero = this._q(".hero");
     try {
-      await LOOK().load3d(); if (!this.isConnected || document.hidden) { this._want = null; return; }
-      if (!this._live) {
-        const el = document.createElement("home-3d-view"), v = this._plan.views?.outside, wide = this.clientWidth > 620;
-        // Slide the house to the right so the clock has clear sky beside it. On a phone it sits below the clock.
-        const view = v && { from: v.from, look: wide ? [v.look[0] - 19, v.look[1] + 4, v.look[2]] : [v.look[0], v.look[1] + 15, v.look[2]] };
-        el.setConfig({ type: "custom:home-3d-card", scene: true, house: { ...this._plan, views: { ...this._plan.views, outside: view } } });
-        el.addEventListener("scene-picture", (e) => { if (this._live !== el) return; const w = this._q(".hero").clientWidth; this._shown = this._want; this._save(w, { ...e.detail, key: this._shown }); this._pic(); clearTimeout(this._rest); this._rest = setTimeout(() => this._put(), 12000); });
-        el.hass = this._hass; this._live = el; this._q(".scene").prepend(el);
-        clearTimeout(this._rest); this._rest = setTimeout(() => this._put(), 30000);
-      } else this._live.hass = this._hass;
-    } catch (e) { this._want = null; console.warn("Home Hub: no 3D house", e); }
+      await LOOK().load3d(); if (!this.isConnected || document.hidden) throw 0;
+      if (!this._live) { const el = document.createElement("home-3d-view"); el.setConfig({ type: "custom:home-3d-card", scene: true, house: this._plan }); el.hass = this._hass; this._live = el; this._q(".scene").append(el); }
+      const v = this._live, here = () => { if (this._live !== v || !this.isConnected || document.hidden) throw 0; }; clearTimeout(this._rest);
+      v.hass = this._hass; v.room = this._room3(); if (!(await v.ready())) { here(); throw new Error("3D is not available"); } here();
+      const fly = this._fly && (!v.shaky || this._asked); this._fly = this._asked = false;
+      if (fly) { HomeHubCard.flew = Date.now(); clearTimeout(this._turn); await v.fly(10500, () => hero.classList.add("flying")); here(); }
+      // The home view first, then the other angles a moment apart so the page stays responsive.
+      const key = (this._want = this._sees()), home = await v.take("home"); here(); if (!home) throw new Error("no picture");
+      this._shown = key; this._save({ ...home, key }); this._set3 = [this._now]; this._show(0, true); await new Promise((f) => setTimeout(f, 250)); hero.classList.remove("flying"); await new Promise((f) => setTimeout(f, 800)); here();
+      if (!this._calm()) { const set = [this._now]; for (const id of ["drive", "high", "porch", "back"]) { const p = await v.take(id); here(); if (p) set.push(p); await new Promise((f) => setTimeout(f, 180)); here(); } this._set3 = set; HomeHubCard.kept = { key, w: this._slot(), set }; this._next(11000); }
+      this._rest = setTimeout(() => this._put(), 8000);
+    } catch (e) { hero?.classList.remove("flying"); this._want = null; this._put(); if (e) console.warn("Home Hub: no 3D house", e); }
+    this._busy = false; if (this._again) { this._again = false; this._look(); }
   }
   _put() { clearTimeout(this._rest); this._live?.remove(); this._live = null; }
-  // One picture for each way of holding the device, kept on the device only.
-  _save(w, d) {
-    this._now = d; const id = "homehub-pic-" + Math.round(w / 200);
+  // The home view for each way of holding the device is kept on the device, so it is there the moment the page opens.
+  _slot() { return "homehub-pic-" + Math.round((this._q(".hero").clientWidth || this.clientWidth || innerWidth) / 200); }
+  _save(d) {
+    this._now = d; const id = this._slot();
     try { const old = Object.keys(localStorage).filter((k) => k.startsWith("homehub-pic-") && k !== id); while (old.length > 1) localStorage.removeItem(old.shift()); localStorage.setItem(id, JSON.stringify(d)); } catch { /* no room, so it is drawn again next time */ }
   }
-  _pic(saved) {
-    const box = this._q(".scene"), w = this._q(".hero").clientWidth || this.clientWidth || innerWidth; if (!box) return;
-    if (saved) { let d = null; try { d = JSON.parse(localStorage.getItem("homehub-pic-" + Math.round(w / 200))); } catch { /* none */ } if (!d) return; this._now = d; this._shown = d.key; }
-    const i = new Image(), old = [...box.querySelectorAll("img")]; i.alt = ""; i.className = old.length ? "new" : ""; i.src = this._now.src; box.append(i);
-    if (old.length) (i.decode?.() || Promise.resolve()).catch(() => {}).then(() => { void i.offsetWidth; i.className = ""; setTimeout(() => old.forEach((o) => o.remove()), 700); });
-    this._label();
+  _recall() {
+    let d = null; try { d = JSON.parse(localStorage.getItem(this._slot())); } catch { /* none */ } if (!d?.src) return;
+    this._now = d; this._shown = d.key; const k = HomeHubCard.kept; this._set3 = k && k.key === d.key && k.w === this._slot() ? k.set : null; this._show(0, true); this._next(9000);
+  }
+  // Fades to one of the pictures. The home view stands still, the others drift slowly like a camera on a track.
+  _show(n, still) {
+    const box = this._q(".scene"), p = (this._set3 || [this._now])[n]; if (!box || !p) return; this._at = n;
+    const i = new Image(), old = [...box.querySelectorAll("img")], mark = this._q(".mark"); i.alt = ""; i.src = p.src; const live = box.querySelector("home-3d-view"); live ? live.before(i) : box.append(i);
+    if (!old.length) { i.style.transition = "none"; i.className = "on"; this._label(); return; }
+    mark.classList.add("off"); this._mv?.forEach((a) => a.cancel()); this._mv = null;
+    (i.decode?.() || Promise.resolve()).catch(() => {}).then(() => {
+      if (!i.isConnected) return; void i.offsetWidth; i.className = "on"; setTimeout(() => old.forEach((o) => o.remove()), 1300);
+      const L = { drive: ["scale(1.14) translate(3%,1%)", "scale(1.02)"], high: ["scale(1.02)", "scale(1.12) translate(-2%,-2%)"], porch: ["scale(1.12) translate(-3.5%,0)", "scale(1.12) translate(3.5%,0)"], back: ["scale(1.13) translate(4%,0)", "scale(1.13) translate(-4%,0)"], home: ["scale(1.09)", "scale(1)"] }[p.id || "home"];
+      setTimeout(() => { if (this._at !== n) return; this._label(); mark.classList.remove("off"); }, still ? 100 : 900);
+      if (!still && !this._calm()) this._mv = [i, mark].map((e) => e.animate([{ transform: L[0] }, { transform: L[1] }], { duration: p.id === "home" ? 6000 : 11500, easing: p.id === "home" ? "cubic-bezier(.2,.6,.2,1)" : "linear", fill: "both" }));
+    });
+  }
+  _next(ms) {
+    clearTimeout(this._turn); if (this._calm()) return;
+    this._turn = setTimeout(() => {
+      const n = this._set3?.length || 0, b = this._q(".hero")?.getBoundingClientRect(); if (document.hidden || !this.isConnected) return;
+      if (n < 2 || this._busy || !b || b.bottom < 80) return this._next(4000); // nothing to show yet, or scrolled away
+      const k = ((this._at || 0) + 1) % n; this._show(k); this._next(k ? 10000 : 20000);
+    }, ms);
   }
   _label() {
-    if (!LOOK().charge) return; const e = LOOK().charge(this._hass), c = this._now?.car, at = (p) => `left:${(p[0] * 100).toFixed(1)}%;top:${(p[1] * 100).toFixed(1)}%;--e:${e.on ? this._plan?.charger?.color || "#2cf5a0" : "#8fc7ff"}`;
-    const show = c && c.tag[2] && c.tag[0] > 0 && c.tag[0] < 1 && e.plug;
-    this._set(".mark", show ? `${e.on ? `<div class="spot" style="${at(c.spot)}"></div>` : ""}<div class="tag" style="${at([Math.min(0.86, Math.max(0.14, c.tag[0])), c.tag[1]])}">${LOOK().chargeText(e)}</div>` : "");
+    if (!LOOK().charge) return; const e = LOOK().charge(this._hass), c = (this._set3 || [this._now])[this._at || 0]?.car, at = (p) => `left:${(p[0] * 100).toFixed(1)}%;top:${(p[1] * 100).toFixed(1)}%;--e:${e.on ? this._plan?.charger?.color || "#2cf5a0" : "#8fc7ff"}`;
+    const show = c && c.tag[2] && c.tag[0] > 0 && c.tag[0] < 1 && c.tag[1] > 0 && c.tag[1] < 1 && e.plug, w = this._q(".hero").clientWidth;
+    this._set(".mark", show ? `${e.on ? `<div class="spot" style="${at(c.spot)}"></div>` : ""}<div class="tag" style="${at(c.tag)}">${LOOK().chargeText(e)}</div>` : "");
+    // Keep the whole label on the page.
+    const t = this._q(".tag"); if (t && show) { const half = (t.offsetWidth / 2 + 10) / w; t.style.left = `${Math.min(1 - half, Math.max(half, c.tag[0])) * 100}%`; }
   }
   _forecast() {
     const id = Object.keys(this._hass.states).find((k) => k.startsWith("weather."));
@@ -209,8 +245,8 @@ class HomeHubCard extends HTMLElement {
 
   /* ---------- drawing ---------- */
   _build() {
-    this.shadowRoot.innerHTML = `<style>${LOOK().css}${CSS}</style><ha-card><section class="hero"><div class="scene"></div><div class="mark"></div><div class="hi"><h1></h1><div class="clock"></div><div class="date"></div><div class="wx"></div></div><div class="days"></div><div class="pills"></div></section><div class="err" role="alert"></div><div class="body"><div class="floors" style="display:grid;gap:26px"></div><div class="side"></div></div></ha-card>`;
-    this._built = true; this._put(); this._shown = this._want = undefined; this._house();
+    this.shadowRoot.innerHTML = `<style>${LOOK().css}${CSS}</style><ha-card><section class="hero"><div class="scene"></div><div class="mark"></div><div class="hi"><h1></h1><div class="clock"></div><div class="date"></div><div class="wx"></div></div><div class="days"></div><div class="pills"></div><button class="fly" data-a="fly" aria-label="Fly around the house" hidden><ha-icon icon="mdi:rotate-orbit"></ha-icon></button></section><div class="err" role="alert"></div><div class="body"><div class="floors" style="display:grid;gap:26px"></div><div class="side"></div></div></ha-card>`;
+    this._built = true; this._put(); this._shown = this._want = undefined; this._set3 = null; this._at = 0; this._busy = this._again = false; this._house();
   }
   _time() {
     if (!this._built || !this._hass) return;
@@ -227,7 +263,7 @@ class HomeHubCard extends HTMLElement {
     const L = LOOK(), look = L.id(this._config.neon), card = this._q("ha-card"), [n1, n2] = L.colors(look);
     this._dash = look !== "off" && L.dash(this._config.dash); card.classList.toggle("dash", this._dash);
     card.style.setProperty("--n1", n1); card.style.setProperty("--n2", n2);
-    this._time(); this._look(); this._label();
+    this._time(); if (this._live) this._live.hass = this._hass; this._look(); this._label();
     const h = this._hass, w = Object.values(h.states).find((s) => s.entity_id.startsWith("weather.") && ok(s));
     this._set(".wx", w ? `<ha-icon icon="mdi:${(WX[w.state] || ["thermometer"])[0]}"></ha-icon><b>${Math.round(w.attributes.temperature)}°</b><span>${(WX[w.state] || ["", w.state])[1]}</span>` : "");
     this._set(".days", (this._days || []).slice(0, 5).map((f, i) => `<div><span>${i ? new Date(f.datetime).toLocaleDateString([], { weekday: "short" }) : "Today"}</span><ha-icon icon="mdi:${(WX[f.condition] || ["thermometer"])[0]}"></ha-icon><b>${Math.round(f.temperature)}°</b><span>${f.templow == null ? "" : Math.round(f.templow) + "°"}</span></div>`).join(""));
@@ -274,6 +310,7 @@ class HomeHubCard extends HTMLElement {
   /* ---------- actions ---------- */
   _act(a, v) {
     if (a === "go") return v && this._go(v);
+    if (a === "fly") { this._fly = this._asked = true; HomeHubCard.flew = 0; clearTimeout(this._later); return this._shoot(); }
     if (a === "more") return this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: v } }));
     if (a === "room") { const r = this._rooms().flatMap((f) => f.rooms).find((x) => x.area_id === v); if (!r) return; const on = r.lights.filter((s) => s.state === "on"); return this._light(on.length ? "turn_off" : "turn_on", (on.length ? on : r.lights.filter((s) => s.state !== "unavailable")).map((s) => s.entity_id)); }
     if (a === "off") {
