@@ -1,6 +1,6 @@
 /* EV9 Card for Home Assistant. No other plugins needed.
  * Reads the vehicle from the "Kia Uvo / Hyundai Bluelink" (kia_uvo) integration. */
-const VERSION = "0.12.0";
+const VERSION = "0.13.0";
 const PLATFORM = "kia_uvo";
 const CONFIRM_MS = 5000;        // unlock must be tapped twice within this time
 const LIMIT_SEND_DELAY = 1500;  // several taps on a limit become one command
@@ -162,6 +162,7 @@ ha-card{display:block;overflow:hidden;border:0;border-radius:var(--ha-card-borde
 .snow i{width:6px;height:6px;border-radius:50%;background:#fff;opacity:.8;animation:fall 7s linear infinite}
 @keyframes fall{to{transform:translate(-24px,900px)}}
 .storm::after{content:"";position:absolute;inset:0;background:#e8f0ff;opacity:0;animation:bolt 9s infinite}
+.wrap:not(.live) .sky i,.wrap:not(.live) .storm::after{animation-play-state:paused}
 @keyframes bolt{0%,91%,94%,100%{opacity:0}92%{opacity:.5}95%{opacity:.3}}
 .fog .stage::after,.stage.fog::after{content:"";position:absolute;inset:45% 0 12%;background:linear-gradient(transparent,#cfd5da70,transparent);pointer-events:none}
 /* reactions */
@@ -273,7 +274,8 @@ const digits = (text) => {
 };
 // The sweeping light: one bright head with a fading tail runs out, a second runs back. Dark gaps on top make the segments.
 // Only two things move, which phones and tablets can do without redrawing the page.
-const scanner = (n = 24) => `<div class="scanbar" style="--n:${n}" aria-hidden="true"><div><i></i><i></i></div></div>`;
+// It rests as a steady glow and only sweeps while something is going on (charging, climate, driving, a command, talking).
+const scanner = (n = 24, live = false) => `<div class="scanbar${live ? " go" : ""}" style="--n:${n}" aria-hidden="true"><div><i></i><i></i></div></div>`;
 const DASH_CSS = `
 .seg7{display:block;height:.8em;width:auto;overflow:visible;fill:var(--n1)}
 .seg7 path{opacity:.1}.seg7 .lit{opacity:1;fill:color-mix(in srgb,var(--n1) 84%,#fff)}.seg7 g.lit path{opacity:1}
@@ -281,11 +283,12 @@ const DASH_CSS = `
 .scanbar{--h:9px;padding:7px 8px;background:#000;box-shadow:inset 0 -1px 0 color-mix(in srgb,var(--n1) 35%,transparent)}
 .scanbar>div{position:relative;height:var(--h);overflow:hidden;background:color-mix(in srgb,var(--n1) 15%,#000)}
 .scanbar>div::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--gap,#000) 0 4px,transparent 4px) 0 0/calc((100% - 4px)/var(--n)) 100%}
-.scanbar i{position:absolute;top:0;bottom:0;left:0;width:34%;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--n1) 30%,transparent) 35%,var(--n1) 82%,color-mix(in srgb,var(--n1) 55%,#fff));will-change:transform;transform:translateX(-101%);animation:sweep var(--sp,2.6s) linear infinite}
-.scanbar i+i{background:linear-gradient(270deg,transparent,color-mix(in srgb,var(--n1) 30%,transparent) 35%,var(--n1) 82%,color-mix(in srgb,var(--n1) 55%,#fff));transform:translateX(295%);animation:sweepback var(--sp,2.6s) linear infinite}
+.scanbar i{position:absolute;top:0;bottom:0;left:0;width:34%;transform:translateX(97%);opacity:.6;background:linear-gradient(90deg,transparent,var(--n1) 50%,transparent)}.scanbar i+i{display:none}
+.scanbar.go i,.live .scanbar i{display:block;opacity:1;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--n1) 30%,transparent) 35%,var(--n1) 82%,color-mix(in srgb,var(--n1) 55%,#fff));will-change:transform;transform:translateX(-101%);animation:sweep var(--sp,2.6s) linear infinite}
+.scanbar.go i+i,.live .scanbar i+i{background:linear-gradient(270deg,transparent,color-mix(in srgb,var(--n1) 30%,transparent) 35%,var(--n1) 82%,color-mix(in srgb,var(--n1) 55%,#fff));transform:translateX(295%);animation:sweepback var(--sp,2.6s) linear infinite}
 @keyframes sweep{0%{transform:translateX(-100%)}50%{transform:translateX(194%)}67%,100%{transform:translateX(295%)}}
 @keyframes sweepback{0%{transform:translateX(0)}17%{transform:translateX(-101%)}17.01%,49.9%{transform:translateX(295%)}50%{transform:translateX(294%)}100%{transform:translateX(0)}}
-@media(prefers-reduced-motion:reduce){.scanbar i{transform:translateX(97%)}}
+@media(prefers-reduced-motion:reduce){.scanbar.go i,.live .scanbar i{transform:translateX(97%)}}
 `;
 // Shared with the home page and the 3D house, so one choice colors all of them. Colors only, nothing here reaches the car.
 const look = {
@@ -297,6 +300,26 @@ const look = {
     return MOODS[id]?.[mood] || MOODS[id]?.calm || NEON.find((n) => n[0] === id).slice(2);
   },
   digits, scanner, css: DASH_CSS,
+  // What the car and a ChargePoint home charger say about charging right now. The charger is quicker, so it wins when it is there.
+  charge(h) {
+    const num = (s) => (s && !isNaN(parseFloat(s.state)) ? parseFloat(s.state) : null), all = Object.values(h.entities);
+    const kia = (d, k) => { const e = all.find((x) => x.platform === "kia_uvo" && x.translation_key === k && x.entity_id.startsWith(d + ".")); return e && h.states[e.entity_id]; };
+    const cp = all.filter((e) => e.platform === "chargepoint").map((e) => h.states[e.entity_id]).filter(Boolean), of = (end) => cp.find((s) => s.entity_id.endsWith(end) && !["unknown", "unavailable"].includes(s.state));
+    const pct = num(kia("sensor", "ev_battery_percentage"));
+    let on = kia("binary_sensor", "ev_battery_is_charging")?.state === "on", plug = on || kia("binary_sensor", "ev_battery_is_plugged_in")?.state === "on", kw = num(kia("sensor", "ev_charging_power")), left = on ? num(kia("sensor", "ev_estimated_current_charge_duration")) : null, miles = null;
+    const cable = of("_charging_cable"), st = of("_charging_status");
+    if (cable) { plug = /^plugged/i.test(cable.state); const p = num(of("_power_output")); on = plug && (/^charging/i.test(st?.state || "") || p > 0.2); if (p !== null) kw = p; miles = num(of("_miles_added")); if (!on) left = null; }
+    const cl = kia("climate", "climate_control") || h.states[all.find((x) => x.platform === "kia_uvo" && x.entity_id.startsWith("climate."))?.entity_id];
+    return { on, plug, pct, kw, left, miles, climate: !!cl && !["off", "unknown", "unavailable"].includes(cl.state) };
+  },
+  chargeText(e) {
+    if (!e.plug) return "";
+    const time = e.left > 0 ? `${e.left >= 60 ? Math.floor(e.left / 60) + " hr " : ""}${Math.round(e.left % 60)} min left` : "";
+    return `<b>${e.on ? "Charging" : "Plugged in"}${e.pct === null ? "" : ` ${Math.round(e.pct)}%`}</b>${e.on ? `<span>${[e.kw > 0.1 ? `${e.kw.toFixed(1)} kW` : "", time, e.miles >= 1 ? `${Math.round(e.miles)} miles added` : ""].filter(Boolean).join(", ")}</span>` : ""}`;
+  },
+  // The 3D engine is by far the largest file, so it is only fetched when a page really needs it.
+  load3d: () => (look._3d ||= import(new URL(`./home-3d.js?v=${VERSION}`, import.meta.url)).catch((e) => { look._3d = null; throw e; })),
+  version: VERSION,
 };
 window.ev9Look = look;
 // Registered so the browser can fade from one neon color to the next.
@@ -314,7 +337,7 @@ const HEX = (() => {
 const NEON_CSS = `
 .hex,.grid,.under,.car .mirror,.tube,.spill{display:none}
 .neo{transition:--n1 1.2s,--n2 1.2s}
-.neo.rainbow{animation:spectrum 14s linear infinite}
+.neo.rainbow{animation:spectrum 14s linear infinite paused}.neo.rainbow.live{animation-play-state:running}
 @keyframes spectrum{0%,100%{--n1:#ff2fa0;--n2:#22e6ff}20%{--n1:#ff8a1f;--n2:#ff2fa0}40%{--n1:#9dff3a;--n2:#ffb224}60%{--n1:#19ffc2;--n2:#8dff3a}80%{--n1:#5b7bff;--n2:#c04dff}}
 .neo ha-card,.neo.wrap{background:#08080d}
 .neo .stage{background:#08080d;--glow:var(--n1)}
@@ -323,7 +346,7 @@ const NEON_CSS = `
 .neo .stars,.neo .ridge{opacity:0}
 .neo .hex{display:block;position:absolute;inset:0 0 27% 0;width:100%;height:73%;z-index:-3;fill:none;stroke:var(--n1);opacity:.62;-webkit-mask:linear-gradient(100deg,transparent 14%,#000 52%),linear-gradient(#000,#000);mask:linear-gradient(100deg,transparent 14%,#000 52%)}
 .hex .b{stroke:var(--n2)}.hex .core{stroke:#fff;opacity:.75}
-.hx{animation:hum 6s calc(var(--i)*-.9s) ease-in-out infinite}
+.live .hx{animation:hum 6s calc(var(--i)*-.9s) ease-in-out infinite}
 @keyframes hum{0%,100%{opacity:1}50%{opacity:.42}}
 .enter .hx{animation:strike 1.1s calc(var(--i)*.09s) both}
 @keyframes strike{0%,18%,30%,46%{opacity:0}12%,24%,40%{opacity:.9}100%{opacity:1}}
@@ -335,10 +358,9 @@ const NEON_CSS = `
 .neo .aura{opacity:.34;mix-blend-mode:screen}
 .neo .tube{display:block;position:absolute;left:0;right:0;top:73%;height:3px;margin-top:-2px;z-index:-2;background:linear-gradient(90deg,var(--n2),#fff 30%,#fff 70%,var(--n1));box-shadow:0 0 10px 2px var(--n1),0 0 34px 8px color-mix(in srgb,var(--n1) 55%,transparent);opacity:.85}
 .neo .car>img:not(.mirror){filter:drop-shadow(0 0 1.5px var(--n1)) drop-shadow(0 0 12px color-mix(in srgb,var(--n1) 60%,transparent)) drop-shadow(0 -3px 22px color-mix(in srgb,var(--n2) 34%,transparent))}
-.neo .under{display:block;position:absolute;z-index:-1;left:3%;right:1%;bottom:-7%;height:26%;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--n1) 35%,#fff),var(--n1) 22%,color-mix(in srgb,var(--n1) 62%,transparent) 42%,color-mix(in srgb,var(--n1) 24%,transparent) 66%,color-mix(in srgb,var(--n1) 6%,transparent) 86%,transparent);opacity:.95;animation:pulse 4.5s ease-in-out infinite}
+.neo .under{display:block;position:absolute;z-index:-1;left:3%;right:1%;bottom:-7%;height:26%;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--n1) 35%,#fff),var(--n1) 22%,color-mix(in srgb,var(--n1) 62%,transparent) 42%,color-mix(in srgb,var(--n1) 24%,transparent) 66%,color-mix(in srgb,var(--n1) 6%,transparent) 86%,transparent);opacity:.95}.neo.live .under{animation:pulse 4.5s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.68;transform:scaleX(.96)}}
-.neo .charging .under{animation-duration:1.8s}.neo .low .under{animation:flick 3s infinite}
-@keyframes flick{0%,40%,46%,100%{opacity:.95}43%,49%{opacity:.25}}
+.neo.live .charging .under{animation-duration:1.8s}.neo .low .under{opacity:.7}
 .neo .car .mirror{display:block;position:absolute;left:0;top:calc(100% - 3.2%);transform:scaleY(-1);opacity:.3;filter:blur(2.5px) saturate(1.4);-webkit-mask:linear-gradient(transparent 52%,#000);mask:linear-gradient(transparent 52%,#000);pointer-events:none}
 .neo .spill{display:block;position:absolute;inset:0;pointer-events:none;-webkit-mask:var(--img) 0 0/100% 100% no-repeat;mask:var(--img) 0 0/100% 100% no-repeat;mix-blend-mode:multiply;background:linear-gradient(transparent 66%,color-mix(in srgb,var(--n1) 82%,#000) 84%,color-mix(in srgb,var(--n1) 45%,#000))}
 .neo .base{background:linear-gradient(transparent,#08080dcc 45%,#08080d);z-index:2;position:relative}
@@ -357,7 +379,7 @@ const NEON_CSS = `
 .neo .quick .go{background:var(--n1);color:var(--ink,#0b0710);box-shadow:0 0 22px -3px var(--n1)}
 .neo .seg{background:#08080d}.neo .tile:not(.alert) button:not(.go):not(.sure):not(.link):not(.sw):not([aria-pressed]){background:#23232f}
 .neo .seg button[aria-pressed=true]{background:var(--n2);color:#080b10}
-.neo .show .under{animation:party .8s linear infinite}.neo .show .hx{animation:hum .55s calc(var(--i)*-.12s) infinite}
+.neo.live .show .under{animation:party .8s linear infinite}.neo.live .show .hx{animation:hum .55s calc(var(--i)*-.12s) infinite}
 .neo.dash .show .grid::before{animation-duration:.35s}
 .neo .show .car>img:not(.mirror){animation:bob .5s ease-in-out infinite}
 .neo .show .lights{animation:hello 1.7s infinite}.neo .show .turn{animation:turn .8s infinite steps(2,jump-none)}
@@ -413,12 +435,12 @@ const NEON_CSS = `
 .dash .sure{background:#ffb020;color:#1c1100}
 .dash .tip{border-radius:10px}
 .eye{display:none}.dash .eye{display:block;position:absolute;left:5.6%;top:53.6%;width:10.8%;height:1.2%;pointer-events:none;background:color-mix(in srgb,var(--n1) 34%,transparent)}
-.eye i{position:absolute;left:-8%;top:50%;width:16%;height:0;will-change:transform;animation:eye calc(var(--sp,2.6s)/2) ease-in-out infinite alternate}
+.eye i{position:absolute;left:-8%;top:50%;width:16%;height:0;transform:translateX(312%);opacity:.75}.live .eye i{opacity:1;will-change:transform;animation:eye calc(var(--sp,2.6s)/2) ease-in-out infinite alternate}
 .eye i::before,.eye i::after{content:"";position:absolute;left:50%;top:0;transform:translate(-50%,-50%)}
 .eye i::before{width:700%;aspect-ratio:1;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--n1) 80%,transparent),color-mix(in srgb,var(--n1) 28%,transparent) 36%,transparent)}
 .eye i::after{width:340%;height:9px;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--n1) 35%,#fff) 30%,var(--n1) 62%,transparent)}
 @keyframes eye{from{transform:translateX(0)}to{transform:translateX(625%)}}
-@media(pointer:coarse){.hx{animation:none}.neo.rainbow{animation-timing-function:steps(5)}}
+@media(pointer:coarse){.live .hx,.enter .hx,.neo.live .show .hx{animation:none}.neo.rainbow{animation-timing-function:steps(5)}}
 `;
 
 // Light overlays drawn over the photo, in the photo's own coordinates (1024 x 454, facing left).
@@ -619,12 +641,12 @@ class Ev9Card extends HTMLElement {
     try { if (this._utter) window.speechSynthesis.cancel(); } catch { /* no voice on this device */ }
     this._utter = null;
     const wrap = this._built && this._q(".wrap"); if (!wrap) return;
-    wrap.classList.remove("talking"); this._q(".say").textContent = ""; const l = this._q(".vl"); if (l) l.textContent = "Talk";
+    wrap.classList.remove("talking"); this._live(); this._q(".say").textContent = ""; const l = this._q(".vl"); if (l) l.textContent = "Talk";
   }
   async _speak() {
     if (this._speaking) return this._hush();
     this._hush(); const me = this._talk, lines = this._script(), synth = window.speechSynthesis;
-    this._speaking = true; this._q(".wrap").classList.add("talking"); this._q(".vl").textContent = "Stop";
+    this._speaking = true; this._q(".wrap").classList.add("talking"); this._live(); this._q(".vl").textContent = "Stop";
     for (const line of lines) {
       if (this._talk !== me) return;
       this._q(".say").textContent = line;
@@ -728,6 +750,7 @@ class Ev9Card extends HTMLElement {
     this._neon(charging ? "charging" : pct !== null && pct <= 20 ? "low" : lock === "unlocked" || open.length ? "alert" : climateOn ? (warm ? "warm" : "cool") : "calm");
     this._q(".wrap").classList.toggle("fast", driving || this._working() || stage.classList.contains("show"));
     this._q(".wrap").classList.toggle("slow", charging);
+    this._active = charging || driving || climateOn; this._live();
     this._weather(home && s.weather ? WET[s.weather.state] || "" : "");
 
     const when = known(s.updated) ? new Date(s.updated.state) : null;
@@ -872,6 +895,11 @@ const mine = store.get("custom") || "#ff1a1a", dash = look.dash(this._config.das
     const s = Math.max(0, Math.ceil((run.end - Date.now()) / 1000));
     el.textContent = s ? `Climate runs ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} more` : "Time to go";
   }
+  // Everything that loops hangs off this one class, so the page is completely still when nothing is happening.
+  _live() {
+    const w = this._built && this._q(".wrap");
+    w?.classList.toggle("live", !!(this._active || this._working() || this._speaking || this._q(".stage").classList.contains("show")));
+  }
   _play(name, ms) {
     const stage = this._built && this._q(".stage");
     if (!stage) return;
@@ -879,7 +907,8 @@ const mine = store.get("custom") || "#ff1a1a", dash = look.dash(this._config.das
     void stage.offsetWidth;
     stage.classList.add(name);
     clearTimeout(this._timers[name]);
-    this._timers[name] = setTimeout(() => stage.classList.remove(name), ms);
+    this._live();
+    this._timers[name] = setTimeout(() => { stage.classList.remove(name); this._live(); }, ms);
   }
   _say(text) {
     this._note = text;
@@ -1022,5 +1051,32 @@ window.customCards = window.customCards || [];
 window.customCards.push({ type: "ev9-card", name: "EV9 Card", description: "Range, charging, climate and locks for a Kia EV", preview: false });
 console.info(`EV9 Card ${VERSION}`);
 
-// The house cards load on their own after this one.
-for (const f of ["home-3d.js", "home-hub.js"]) import(new URL(`./${f}?v=${VERSION}`, import.meta.url)).catch((e) => console.warn(`${f} did not load`, e));
+// Stands in for the 3D house until its engine has arrived: the last picture shows at once, the live model takes over when it is ready.
+class Home3DCard extends HTMLElement {
+  static getStubConfig() { return { house: null }; }
+  constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:block;position:relative}home-3d-view{display:block}.pic{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:1;transition:opacity .35s}.pic.out{opacity:0}.note{display:grid;place-items:center;min-height:300px;color:#c9ced8;font:500 16px system-ui}</style>`; }
+  setConfig(c) { this._config = c; if (this._view) this._view.setConfig(c); }
+  set hass(h) { this._hass = h; if (this._view) this._view.hass = h; }
+  getCardSize() { return 14; }
+  getGridOptions() { return { columns: "full", rows: "auto" }; }
+  connectedCallback() { this._open(); }
+  async _open() {
+    if (this._view || this._busy) return; this._busy = true;
+    const root = this.shadowRoot; let pic;
+    try { const p = JSON.parse(localStorage.getItem("home3d-pic")), up = this._hass?.states["sun.sun"]?.state === "above_horizon"; if (p && p.up === up && Math.abs(p.w - innerWidth) < 60) { pic = new Image(); pic.className = "pic"; pic.alt = ""; pic.src = p.src; this.style.minHeight = "60vh"; root.append(pic); } } catch { /* no picture yet */ }
+    root.querySelector(".note")?.remove();
+    try {
+      // Let the page and the picture appear before the heavy work starts.
+      await look.load3d(); await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
+      const v = document.createElement("home-3d-view"); v.setConfig(this._config); if (this._hass) v.hass = this._hass;
+      if (pic) v.addEventListener("scene-drawn", () => { pic.classList.add("out"); setTimeout(() => pic.remove(), 400); }, { once: true });
+      this._view = v; root.append(v); this.style.minHeight = "";
+      if (pic) setTimeout(() => pic.remove(), 8000);
+    } catch (e) { pic?.remove(); root.insertAdjacentHTML("beforeend", `<div class="note">The 3D house could not load. Pull down to refresh.</div>`); console.warn("Home 3D did not load", e); }
+    this._busy = false;
+  }
+}
+if (!customElements.get("home-3d-card")) customElements.define("home-3d-card", Home3DCard);
+window.customCards.push({ type: "home-3d-card", name: "Home 3D", description: "A live 3D model of your house", preview: false });
+
+import(new URL(`./home-hub.js?v=${VERSION}`, import.meta.url)).catch((e) => console.warn("home-hub.js did not load", e));
