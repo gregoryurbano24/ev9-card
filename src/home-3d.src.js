@@ -133,9 +133,9 @@ function glowTexture() {
  * If a page is ever closed that way, the next visit steps down a level by itself. */
 const TOUCH = matchMedia("(pointer:coarse)").matches || navigator.maxTouchPoints > 1;
 const LEVELS = {
-  high: { px: 6e6, ratio: 2, sun: 4096, lamp: 512, trees: 1, sway: 42, rest: 0, twinkle: 220 },
-  medium: { px: 2.9e6, ratio: 2, sun: 2048, lamp: 256, trees: 1, sway: 50, rest: 45000, twinkle: 450 },
-  light: { px: 1.5e6, ratio: 1.5, sun: 1024, lamp: 0, trees: 0.6, sway: 0, rest: 20000, twinkle: 1500 },
+  high: { px: 6e6, ratio: 2, sun: 4096, lamp: 512, trees: 1, run: 42, rest: 0 },
+  medium: { px: 2.3e6, ratio: 2, sun: 2048, lamp: 256, trees: 1, run: 60, rest: 45000 },
+  light: { px: 1.5e6, ratio: 1.5, sun: 1024, lamp: 0, trees: 0.6, run: 120, rest: 20000 },
 };
 const mem = { get: (k) => { try { return localStorage.getItem("home3d-" + k); } catch { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem("home3d-" + k) : localStorage.setItem("home3d-" + k, v); } catch { /* private window */ } } };
 const autoLevel = () => mem.get("auto") || (TOUCH ? "medium" : "high");
@@ -148,7 +148,7 @@ function checkLastVisit() {
   mem.set("open", null); addEventListener("pagehide", () => mem.set("open", null));
 }
 
-class Home3DCard extends HTMLElement {
+class Home3DView extends HTMLElement {
   static getStubConfig() { return { house: null }; }
   constructor() {
     super();
@@ -158,7 +158,7 @@ class Home3DCard extends HTMLElement {
     this.shadowRoot.addEventListener("input", (e) => { if (e.target.id === "dim") this._dim(+e.target.value); });
   }
   setConfig(config) {
-    this._config = config; this._lite = !!config.scene; this.toggleAttribute("scene", this._lite);
+    this._config = config; this._lite = this._still = !!config.scene; this.toggleAttribute("scene", this._lite);
     const house = typeof config.house === "string" ? JSON.parse(config.house) : config.house;
     const key = JSON.stringify(house);
     if (key === this._key) return;
@@ -166,29 +166,52 @@ class Home3DCard extends HTMLElement {
     this._dispose(); this._shell();
     if (this.isConnected) this._start();
   }
-  set hass(h) { this._hass = h; if (this._scene) this._sync(); }
+  set hass(h) { this._hass = h; if (this._scene) this._sync(); if (this._still && this._dirty > 0) this._shoot(); }
+  // As a picture: draw once, hand the picture over, and do nothing until something changes.
+  _shoot() {
+    if (!this._scene || !this._w) return; clearTimeout(this._sh);
+    this._sh = setTimeout(async () => {
+      const r = this._r; if (!r) return;
+      if (!this._ready) await this._compile(r);
+      if (this._r !== r) return; this._ready = true; this._dirty = 0;
+      if (this._ext) this._extSet(this._ext.to, 1); this._fly = null; this._dirty = 0;
+      this._r.render(this._scene, this._cam);
+      const src = this._photo(1800, 0.84), at = (o, y) => { const v = o.position.clone(); v.y += y; v.project(this._cam); return [(v.x + 1) / 2, (1 - v.y) / 2, v.z < 1]; };
+      const car = this._carG && this._carHome ? { tag: at(this._carG, 8.2), spot: at(this._carG, 1.2) } : null;
+      if (src) this.dispatchEvent(new CustomEvent("scene-picture", { detail: { src, car } }));
+    }, 60);
+  }
+  // Lets the graphics chip prepare in the background, so the page stays responsive.
+  async _compile(r) {
+    try { r.compile(this._scene, this._cam); } catch { return; }
+    for (let i = 0; i < 200 && this._r === r && !r.info.programs.every((p) => p.isReady()); i++) await new Promise((f) => setTimeout(f, 15));
+  }
+  _photo(max, q) {
+    const c = this._r.domElement, k = Math.min(1, max / c.width), t = document.createElement("canvas"); t.width = c.width * k; t.height = c.height * k; t.getContext("2d").drawImage(c, 0, 0, t.width, t.height);
+    const src = t.toDataURL("image/jpeg", q); t.width = 0; return src.length > 5000 ? src : null;
+  }
   getCardSize() { return 14; }
   getGridOptions() { return { columns: "full", rows: "auto" }; }
   connectedCallback() {
     checkLastVisit(); if (this._house && !this._scene) this._start(); this._loop();
     // In the background the scene is put away, so the device has no reason to close the page.
     this._vis ||= () => { if (document.hidden) { if (TOUCH) this._sleep(); } else this._wake(); };
-    this._stir ||= () => { this._touched = performance.now(); };
+    this._stir ||= () => { this._touched = performance.now(); this._kick(); };
     document.addEventListener("visibilitychange", this._vis); for (const t of ["pointerdown", "wheel", "scroll"]) window.addEventListener(t, this._stir, { passive: true, capture: true }); this._stir();
   }
   disconnectedCallback() {
     document.removeEventListener("visibilitychange", this._vis); for (const t of ["pointerdown", "wheel", "scroll"]) window.removeEventListener(t, this._stir, { capture: true });
-    clearTimeout(this._retry); cancelAnimationFrame(this._raf); this._raf = 0; this._dispose(); this._poster?.remove(); this._poster = null;
+    clearTimeout(this._retry); clearTimeout(this._sh); clearTimeout(this._nap); cancelAnimationFrame(this._raf); this._raf = 0; this._dispose(); this._poster?.remove(); this._poster = null;
   }
   _sleep() {
     if (!this._r) return; const card = this._q("ha-card");
     // Keep a still picture on screen while the live one is away.
-    try { this._r.render(this._scene, this._cam); const c = this._r.domElement, k = Math.min(1, 1100 / c.width), t = document.createElement("canvas"); t.width = c.width * k; t.height = c.height * k; t.getContext("2d").drawImage(c, 0, 0, t.width, t.height); const i = new Image(); i.src = t.toDataURL("image/jpeg", 0.8); i.alt = ""; i.className = "poster"; t.width = 0; this._poster?.remove(); this._poster = i; card.prepend(i); } catch { /* no picture this time */ }
+    try { this._r.render(this._scene, this._cam); const i = new Image(); i.src = this._photo(1100, 0.8); i.alt = ""; i.className = "poster"; this._poster?.remove(); this._poster = i; card.prepend(i); } catch { /* no picture this time */ }
     this._keep = { p: this._cam.position.clone(), t: this._ctl.target.clone() }; this._dispose();
   }
   _wake() {
     if (this._scene || !this.isConnected || !this._house) return; const keep = this._keep; this._keep = null;
-    this._start(); if (!this._r) return; this._arrive = false; if (keep) { this._cam.position.copy(keep.p); this._ctl.target.copy(keep.t); this._held = true; } this._loop();
+    this._start(); if (!this._r) return; if (keep) { this._cam.position.copy(keep.p); this._ctl.target.copy(keep.t); this._held = true; } this._loop();
   }
 
   _shell() {
@@ -225,8 +248,8 @@ class Home3DCard extends HTMLElement {
     this._cam = new THREE.PerspectiveCamera(38, 1, 1, 900);
     this._ctl = new OrbitControls(this._cam, r.domElement);
     Object.assign(this._ctl, { enableDamping: true, dampingFactor: 0.08, maxPolarAngle: 1.45, minDistance: 22, maxDistance: 260 });
-    this._ctl.addEventListener("start", () => { this._fly = null; });
-    this._ctl.addEventListener("change", () => { this._dirty = 2; });
+    this._ctl.addEventListener("start", () => { this._fly = null; this._moved = true; });
+    this._ctl.addEventListener("change", () => { this._dirty = 2; this._kick(); });
     this._hemi = new THREE.HemisphereLight("#fff", "#665", 1.2); this._sun = new THREE.DirectionalLight("#fff", 2);
     this._scene.add(this._hemi, this._sun, this._sun.target);
     this._sun.castShadow = true; const sm = Math.min(this._lv.sun, Math.min(innerWidth, innerHeight) > 700 ? 4096 : 2048); this._sun.shadow.mapSize.set(sm, sm); this._sun.shadow.bias = -0.0004; this._sun.shadow.normalBias = 0.05; this._sun.shadow.radius = 3; this._kit = new Kit();
@@ -246,16 +269,15 @@ class Home3DCard extends HTMLElement {
       if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 7 && performance.now() - down[2] < 600) this._tap(e);
     });
     this._ro = new ResizeObserver(() => { const w = card.clientWidth, h = card.clientHeight; if (!w || !h || !this._r) return; const pr = Math.min(devicePixelRatio || 1, this._lv.ratio, Math.sqrt(this._lv.px / (w * h))); if (w === this._w && h === this._h && pr === r.getPixelRatio()) return; this._w = w; this._h = h; r.setPixelRatio(pr); r.setSize(w, h, false); this._cam.aspect = w / h; this._cam.updateProjectionMatrix(); if (this._held) { this._held = false; this._ctl.update(); } else this._go(this._view, true);
-      if (this._arrive) { this._arrive = false; const p = this._cam.position.clone(), t = this._ctl.target.clone(); this._cam.position.set(p.x * 1.75 - 26, p.y + 34, p.z * 1.6); this._fly = { t: 0, slow: 3.6, p0: this._cam.position.clone(), p1: p, a0: t, a1: t }; }
-      this._dirty = 2; });
+      this._dirty = 2; if (this._still) this._shoot(); });
     this._ro.observe(card); this._io = new IntersectionObserver((e) => { this._off = !e[e.length - 1].isIntersecting; }); this._io.observe(card);
     this._applyView(true);
     if (this._hass) this._sync();
-    if (this._lite && !matchMedia("(prefers-reduced-motion:reduce)").matches) this._arrive = true;
     this._loop();
+    if (!this._still) { const r1 = r; this._ready = false; const go = () => { if (this._r === r1) { this._ready = true; this._dirty = 2; this._born = performance.now(); this._kick(); } }; this._compile(r).then(go, go); }
   }
   _dispose() {
-    this._ro?.disconnect(); this._io?.disconnect(); this._off = false; this._ctl?.dispose();
+    this._ready = false; this._ro?.disconnect(); this._io?.disconnect(); this._off = false; this._ctl?.dispose();
     this._scene?.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); o.shadow?.dispose?.(); for (const m of [o.material].flat()) { m?.map?.dispose(); m?.alphaMap?.dispose(); m?.emissiveMap?.dispose(); m?.dispose?.(); } });
     if (this._r) { this._r.dispose(); this._r.forceContextLoss(); this._r.domElement.remove(); }
     for (const m of Object.values(this._mats || {})) if (m?.isMaterial) { m.map?.dispose(); m.dispose(); }
@@ -596,12 +618,8 @@ class Home3DCard extends HTMLElement {
   }
   /* What the car and the wall charger say. The charger answers faster, so it wins when it is connected. */
   _evse() {
-    const h = this._hass, num = (s) => (s && !isNaN(parseFloat(s.state)) ? parseFloat(s.state) : null), kia = (d, k) => this._kia(d, k), pct = num(kia("sensor", "ev_battery_percentage"));
-    const cp = Object.values(h.entities).filter((e) => e.platform === "chargepoint").map((e) => h.states[e.entity_id]).filter(Boolean), of = (end) => cp.find((s) => s.entity_id.endsWith(end) && !["unknown", "unavailable"].includes(s.state));
-    let on = kia("binary_sensor", "ev_battery_is_charging")?.state === "on", plug = on || kia("binary_sensor", "ev_battery_is_plugged_in")?.state === "on", kw = num(kia("sensor", "ev_charging_power")), left = on ? num(kia("sensor", "ev_estimated_current_charge_duration")) : null, miles = null;
-    const cable = of("_charging_cable"), st = of("_charging_status"); if (cable) { plug = /^plugged/i.test(cable.state); const p = num(of("_power_output")); on = plug && (/^charging/i.test(st?.state || "") || p > 0.2); if (p !== null) kw = p; miles = num(of("_miles_added")); if (!on) left = null; }
-    if (this._tryc) return { on: true, plug: true, pct: pct ?? 72, kw: 9.1, left: 95, miles: null };
-    return { on, plug, pct, kw, left, miles };
+    const e = window.ev9Look.charge(this._hass);
+    return this._tryc ? { ...e, on: true, plug: true, pct: e.pct ?? 72, kw: 9.1, left: 95, miles: null } : e;
   }
   /* ---------- live data ---------- */
   _lightsIn(area) {
@@ -615,7 +633,7 @@ class Home3DCard extends HTMLElement {
     const h = this._hass, H = this._house;
     // Most updates have nothing to do with this picture, so compare only what is drawn here.
     const count = Object.keys(h.states).length;
-    if (!this._watch || this._ents !== h.entities || this._count !== count) { this._watch = Object.keys(h.states).filter((id) => /^(light|media_player|lock|sun|device_tracker|weather)\./.test(id) || /motion|occupancy|ev_battery|ev_charg|estimated_charge/.test(id) || h.entities[id]?.platform === "chargepoint"); this._count = count; this._ents = h.entities; force = true; }
+    if (!this._watch || this._ents !== h.entities || this._count !== count) { this._watch = Object.keys(h.states).filter((id) => /^(light|media_player|lock|sun|device_tracker|weather|climate)\./.test(id) || /motion|occupancy|ev_battery|ev_charg|estimated_charge/.test(id) || h.entities[id]?.platform === "chargepoint"); this._count = count; this._ents = h.entities; force = true; }
     if (!force && this._seen && this._watch.every((id) => h.states[id] === this._seen[id])) return;
     this._seen = {}; let sig = ""; for (const id of this._watch) { const q = this._seen[id] = h.states[id]; if (!q) continue; const t = q.attributes; sig += id + q.state + (id.startsWith("light.") ? `${t.brightness}${t.rgb_color}${t.effect || ""}` : id.startsWith("sun.") ? Math.round(t.elevation * 2) + "/" + Math.round(t.azimuth / 2) : id.startsWith("weather.") ? t.wind_speed : "") + ";"; }
     if (sig === this._sig && !force) return;
@@ -656,14 +674,13 @@ class Home3DCard extends HTMLElement {
   _carSync() {
     if (!this._carG) return;
     const home = this._kia("device_tracker", "location")?.state, e = this._es = this._evse(), was = this._charging;
-    this._carHome = home === undefined || home === "home" || !!this._tryc; this._carG.visible = this._carHome; this._charging = e.on && this._carHome;
+    this._carHome = home === undefined || home === "home" || !!this._tryc; this._carG.visible = this._carHome; this._charging = e.on && this._carHome; this._warm = e.climate;
     for (const o of this._others) if (o.entity) { const st = this._hass.states[o.entity]?.state; o.g.visible = st === undefined || ["home", "on", "unknown", "unavailable"].includes(st); }
     const c = this._neonColor(), q = this._evc; this._eye.visible = !window.ev9Look || window.ev9Look.id() !== "off"; this._eyeDot.material.color.set(c).lerp(new THREE.Color("#fff"), 0.25); this._eyeHalo.material.color.set(c);
     if (q) {
       const plug = e.plug && this._carHome, col = new THREE.Color(this._charging ? this._house.charger.color || "#2cf5a0" : "#8fc7ff"); q.out.visible = plug; q.idle.visible = !plug;
       q.U.col.value.copy(col); q.U.a.value = this._charging ? 1 : 0.38; q.U.run.value = this._charging ? 1 : 0; q.U.pct.value = Math.min(1, Math.max(0.01, (e.pct ?? 50) / 100)); q.led.color.set(this._charging ? col : plug ? "#8fc7ff" : "#3f5a74"); this._ev.U.cC.value.copy(col); this._ev.U.cA.value = this._charging ? 1 : 0;
-      const time = e.left > 0 ? `${e.left >= 60 ? Math.floor(e.left / 60) + " hr " : ""}${Math.round(e.left % 60)} min left` : "";
-      this._tag.innerHTML = plug ? `<b>${this._charging ? "Charging" : "Plugged in"}${e.pct === null ? "" : ` ${Math.round(e.pct)}%`}</b>${this._charging ? `<span>${[e.kw > 0.1 ? `${e.kw.toFixed(1)} kW` : "", time, e.miles >= 1 ? `${Math.round(e.miles)} miles added` : ""].filter(Boolean).join(", ")}</span>` : ""}` : ""; this._tag.style.setProperty("--e", "#" + col.getHexString());
+      this._tag.innerHTML = window.ev9Look.chargeText({ ...e, plug }); this._tag.style.setProperty("--e", "#" + col.getHexString());
     }
     if (was !== this._charging) this._dirty = 2;
   }
@@ -831,33 +848,36 @@ class Home3DCard extends HTMLElement {
     }
   }
   _loop() {
-    if (this._raf || !this.isConnected) return;
+    if (this._raf || !this.isConnected || this._still) return;
     const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
     let last = performance.now();
     const tick = (now) => {
-      this._raf = requestAnimationFrame(tick);
+      // Run at full speed only while something moves. Otherwise look in a few times a second, which costs next to nothing.
+      if (this._dirty > 0 || this._fly || now - (this._busyAt || 0) < 300) this._raf = requestAnimationFrame(tick); else { this._raf = -1; this._nap = setTimeout(() => { this._raf = requestAnimationFrame(tick); }, this._charging ? 50 : 120); }
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
-      if (!this._scene || document.hidden || this._off) return; // nothing to draw while scrolled away
+      if (!this._scene || !this._ready || document.hidden || this._off) return; // nothing to draw while scrolled away
       // Untouched for a while: let the small movements rest. The first tap brings them back.
       const idle = this._lv.rest > 0 && now - (this._touched || 0) > this._lv.rest;
       if (this._fly) { const f = this._fly; f.t = still ? 1 : Math.min(1, f.t + dt / (f.slow || 1.1)); const k = smooth(f.t); this._cam.position.lerpVectors(f.p0, f.p1, k); this._ctl.target.lerpVectors(f.a0, f.a1, k); if (f.t >= 1) this._fly = null; this._dirty = 2; }
       for (const g of Object.values(this._groups)) if (Math.abs(g.position.y - g.userData.to) > 0.02) { g.position.y = still ? g.userData.to : lerp(g.position.y, g.userData.to, 1 - Math.exp(-dt * 6)); this._r.shadowMap.needsUpdate = true; this._dirty = 2; }
-      if (this._eye?.visible && this._carHome && !this._lite && this._view !== "back" && !still && !idle && now - (this._ey || 0) > (this._lv.sway || 60) * 0.75 && (this._isOut() || this._groups[this._house.car.floor]?.visible)) { this._ey = now; const z = Math.sin(now / 420) * 1.75; this._eyeDot.position.z = z; this._eyeHalo.position.z = z; this._dirty = Math.max(this._dirty, 1); }
+      if (this._eye?.visible && this._carHome && (this._charging || this._warm) && this._view !== "back" && !still && !idle && now - (this._ey || 0) > this._lv.run && (this._isOut() || this._groups[this._house.car.floor]?.visible)) { this._ey = now; const z = Math.sin(now / 420) * 1.75; this._eyeDot.position.z = z; this._eyeHalo.position.z = z; this._dirty = Math.max(this._dirty, 1); }
 // Charging: light runs along the cable and around the car. Slower on the home page and when nobody is touching the screen.
-      if (this._charging && this._evc && !still && this._view !== "back" && (this._isOut() || this._groups[this._house.car.floor].visible) && now - (this._ch || 0) > (idle ? 800 : this._lite ? 100 : this._lv.sway || 100)) { this._ch = now; this._evc.U.t.value = this._ev.U.cT.value = (now / 1000) % 3600; this._dirty = Math.max(this._dirty, 1); }
-      const E = this._ext; if (E && this._isOut()) { if (E.k !== E.to) this._extSet(still ? E.to : E.to > E.k ? Math.min(1, E.k + dt / 2.2) : Math.max(0, E.k - dt / 2.2), now / 1000); else if (E.k === 1 && !still && now - (E.tw || 0) > (idle ? 4 : 1) * this._lv.twinkle && E.seasons.some((q) => q.g.visible && q.im)) { E.tw = now; this._extSet(1, now / 1000); } }
-      if (!this._lite && !still && !idle && this._lv.sway && this._isOut() && this._yu && now - (this._sw || 0) > this._lv.sway) { this._sw = now; const w = Object.values(this._hass?.states || {}).find((q) => q.entity_id.startsWith("weather."))?.attributes.wind_speed ?? 5; this._yu.yT.value = now / 1000; this._yu.yW.value = 0.35 + Math.min(1.5, w / 14); this._dirty = Math.max(this._dirty, 1); }
+      if (this._charging && this._evc && !still && this._view !== "back" && (this._isOut() || this._groups[this._house.car.floor].visible) && now - (this._ch || 0) > (idle ? 800 : this._lv.run)) { this._ch = now; this._evc.U.t.value = this._ev.U.cT.value = (now / 1000) % 3600; this._dirty = Math.max(this._dirty, 1); }
+      const E = this._ext; if (E && this._isOut()) { if (E.k !== E.to) this._extSet(still ? E.to : E.to > E.k ? Math.min(1, E.k + dt / 2.2) : Math.max(0, E.k - dt / 2.2), now / 1000); }
+      // Keep the opening view as a picture, so it can appear at once next time.
+      if (this._born && !this._dirty && now - this._born > 3000) { this._born = 0; if (this._view === "outside" && !this._peek && !this._tryc && !this._fly && !this._moved) try { this._r.render(this._scene, this._cam); mem.set("pic", JSON.stringify({ up: this._hass?.states["sun.sun"]?.state === "above_horizon", w: innerWidth, src: this._photo(1600, 0.8) })); } catch { /* no room for it */ } }
       this._ctl.update(); if (this._isOut() && this._cam.position.y < 3) this._cam.position.y = 3;
       if (this._dirty > 0) {
-        this._dirty--; this._r.render(this._scene, this._cam); if (!this._isOut()) this._drawLabels(); this._drawTag();
+        this._dirty--; if (this._fly || !this._charging) this._busyAt = now; this._r.render(this._scene, this._cam); if (!this._isOut()) this._drawLabels(); this._drawTag();
         if (this._poster) { this._poster.remove(); this._poster = null; }
+        if (!this._told) { this._told = true; this.dispatchEvent(new CustomEvent("scene-drawn")); }
         // Still struggling after a warm-up: lower the sharpness a step rather than stutter.
         if (dt > 0) { this._drawn++; if (this._drawn > 40 && this._last && now - this._last < 400) { this._avg = lerp(this._avg || 16, now - this._last, 0.05); if (this._avg > 110 && !this._eased) { this._eased = true; const pr = Math.max(1, this._r.getPixelRatio() * 0.72); this._r.setPixelRatio(pr); this._r.setSize(this._w, this._h, false); this._dirty = 1; } } this._last = now; }
       }
     };
-    this._raf = requestAnimationFrame(tick);
+    this._raf = requestAnimationFrame(tick); this._tick = tick;
   }
+  // Something was touched or changed: skip the wait.
+  _kick() { this._busyAt = performance.now(); if (this._raf === -1) { clearTimeout(this._nap); this._raf = requestAnimationFrame(this._tick); } }
 }
-if (!customElements.get("home-3d-card")) customElements.define("home-3d-card", Home3DCard);
-window.customCards = window.customCards || [];
-window.customCards.push({ type: "home-3d-card", name: "Home 3D", description: "A live 3D model of your house", preview: false });
+if (!customElements.get("home-3d-view")) customElements.define("home-3d-view", Home3DView);
