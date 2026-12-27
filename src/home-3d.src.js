@@ -102,12 +102,12 @@ function makeMaterials(colors) {
     g.fillStyle = c.grass; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 2600; i++) { g.fillStyle = shade(c.grass, 0.8 + rnd() * 0.4); g.fillRect(rnd() * w, rnd() * h, 2, 3); }
   }, 16);
-  return {
+  const out = {
     c, brick: M(brick), siding: M(siding), roof: M(roof, { side: THREE.DoubleSide }), wood: M(wood, { roughness: 0.42 }), vinyl: M(vinyl, { roughness: 0.55 }), carpet: M(carpet, { roughness: 1, bumpMap: carpet, bumpScale: 1.2 }), trellis: M(trellis, { roughness: 1 }), tile: M(tile, { roughness: 0.4 }), grass: M(grass),
     trim: flat(c.trim), metal: flat(c.metal, { metalness: 0.3, roughness: 0.6, side: THREE.DoubleSide }), drive: flat(c.drive), door: flat(c.door), shutter: flat(c.shutter),
     concrete: flat(c.concrete), garage: flat(c.garage), deck: flat(c.deck), mulch: flat(c.mulch),
     wall: flat("#e4e1da"), cap: flat("#3d4046", { roughness: 0.6 }), ridge: flat(shade(c.roof, 0.86)), white: flat("#f4f2ec", { roughness: 0.55 }), shrub: flat("#33552f"), leaf: flat("#5f8a45"), leaf2: flat("#4f7a3d"), leaf3: flat("#6f9650"), iron: flat("#1b1c1e", { roughness: 0.5 }), trunk: flat("#6b5846"), step: flat("#b9b2a8"),
-  };
+  }; out.roof.userData.wet = 0.5; out.drive.userData.wet = out.concrete.userData.wet = 0.36; return out;
 }
 
 /* ---------- geometry helpers (everything is in feet) ---------- */
@@ -207,7 +207,7 @@ class Home3DView extends HTMLElement {
   _stand(c) {
     const cam = this._cam, e = cam.projectionMatrix.elements; cam.position.set(Math.sin(c.az) * Math.cos(c.el), Math.sin(c.el), Math.cos(c.az) * Math.cos(c.el)).multiplyScalar(c.d).add(c.at); cam.lookAt(c.at);
     cam.updateProjectionMatrix(); e[8] = -c.sx; e[9] = -c.sy; cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); cam.updateMatrixWorld();
-    const k = Math.max(1, c.d / 110); if (this._scene.fog) { this._scene.fog.near = 150 * k; this._scene.fog.far = 390 * k; } this._fk = k;
+    const k = Math.max(1, c.d / 110); if (this._scene.fog) { this._scene.fog.near = 150 * k * (this._mist || 1); this._scene.fog.far = 390 * k * (this._mist || 1); } this._fk = k;
   }
   // One still picture from the given angle.
   async take(id) {
@@ -332,12 +332,12 @@ class Home3DView extends HTMLElement {
     if (!this._still) { const r1 = r; this._ready = false; const go = () => { if (this._r === r1) { this._ready = true; this._dirty = 2; this._born = performance.now(); this._kick(); } }; this._compile(r).then(go, go); }
   }
   _dispose() {
-    this._ready = false; this._pts = null; this._ro?.disconnect(); this._io?.disconnect(); this._off = false; this._ctl?.dispose();
+    this._falls?.stop(); this._falls = null; this._wetNow = undefined; this._ready = false; this._pts = null; this._ro?.disconnect(); this._io?.disconnect(); this._off = false; this._ctl?.dispose();
     this._scene?.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); o.shadow?.dispose?.(); for (const m of [o.material].flat()) { m?.map?.dispose(); m?.alphaMap?.dispose(); m?.emissiveMap?.dispose(); m?.dispose?.(); } });
     if (this._r) { this._r.dispose(); this._r.forceContextLoss(); this._r.domElement.remove(); }
     for (const m of Object.values(this._mats || {})) if (m?.isMaterial) { m.map?.dispose(); m.dispose(); }
     this._mats = this._kit = this._glow = null; this._pick = []; this._panes = []; this._w = this._h = 0; this._watch = null; this._shKey = null; if (this._scene) mem.set("open", null);
-    this._env?.dispose(); this._skyEnv?.dispose(); this._skyEnv = this._glass = this._skyKey = this._yu = null; this._strands = []; this._screens = null; this._cars = this._carG = this._ev = this._evc = this._eye = this._pad = null; this._others = []; this._tag?.remove(); this._tag = null; this._ext = this._sky = null;
+    this._env?.dispose(); this._skyEnv?.dispose(); this._skyEnv = this._glass = this._skyKey = this._yu = null; this._strands = []; this._screens = null; this._cars = this._carG = this._ev = this._evc = this._pad = null; this._others = []; this._tag?.remove(); this._tag = null; this._ext = this._sky = null;
     this._r = this._scene = this._ctl = this._env = null;
   }
   _isOut() { return ["outside", "back", "drive"].includes(this._view); }
@@ -538,7 +538,7 @@ class Home3DView extends HTMLElement {
     const p = pg.attributes.position, uv = pg.attributes.uv;
     for (let i = 0; i < p.count; i++) { let x = p.getX(i), z = p.getZ(i); const m = Math.max(Math.abs(x), Math.abs(z)) || 1, l = Math.hypot(x, z) || 1; x *= m / l; z *= m / l; p.setXYZ(i, x, this._ground(x + this._cx, z + this._cy), z); uv.setXY(i, x / 22, z / 22); }
     pg.computeVertexNormals(); G.add(new THREE.Mesh(pg, groundMaterial(S, U, Z(E.woods ?? -9999))));
-    const slab = concrete(), bed = mulch(U);
+    const slab = concrete(); slab.userData.wet = 0.24; const bed = mulch(U);
     for (const d of E.paths || []) { const [a, b, c, e] = d.r, pg2 = new THREE.PlaneGeometry(c - a, e - b, 24, 24); pg2.rotateX(-Math.PI / 2); const q = pg2.attributes.position; for (let i = 0; i < q.count; i++) { const x = q.getX(i) + (a + c) / 2, y = q.getZ(i) + (b + e) / 2; q.setXYZ(i, X(x), this._ground(x, y) + (d.up || 0.12), Z(y)); } { const u = pg2.attributes.uv, ft = d.m === "mulch" ? 6 : 12; for (let i = 0; i < q.count; i++) u.setXY(i, q.getX(i) / ft, q.getZ(i) / ft); } pg2.computeVertexNormals(); G.add(new THREE.Mesh(pg2, d.m === "drive" ? slab : d.m === "mulch" ? bed : M[d.m])); }
     G.traverse((o) => { if (o.isMesh) { if (!o.userData.keep) o.castShadow = o.geometry.type !== "PlaneGeometry"; o.receiveShadow = !o.userData.flat; } });
     this._yardLights(E.yard_lights || [], G);
@@ -658,10 +658,6 @@ class Home3DView extends HTMLElement {
     const ev = this._ev = place({ model: "ev9", ...c }), L = ev.m.L, W = ev.m.W, g = this._carG = ev.g; this._gy = gy(...c.at);
     this._others = (this._house.cars || []).map((o) => ({ ...place(o), entity: o.entity }));
     const hit = new THREE.Mesh(new THREE.BoxGeometry(L, 6, W), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 3; hit.userData = { car: 1 }; g.add(hit); this._pick.push(hit);
-    // the sweeping light across the nose
-    this._eye = new THREE.Group(); const strip = box(0.05, 0.13, W * 0.62, -L / 2 - 0.03, 3.02, 0, new THREE.MeshBasicMaterial({ color: "#2a0505" }));
-    this._eyeDot = box(0.09, 0.17, 1.15, -L / 2 - 0.05, 3.02, 0, new THREE.MeshBasicMaterial({ color: "#ff1a1a" })); this._eyeHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this._glow, color: "#ff1a1a", blending: THREE.AdditiveBlending, transparent: true, opacity: 0.8, depthWrite: false }));
-    this._eyeHalo.scale.setScalar(3.6); this._eyeHalo.position.set(-L / 2 - 0.4, 3.02, 0); this._eyeHalo.raycast = () => {}; this._eye.add(strip, this._eyeDot, this._eyeHalo); g.add(this._eye);
     const q = this._house.charger;
     if (q) {
       const p = new THREE.Vector3(ev.m.port[0], ev.m.port[1], -W / 2).applyAxisAngle(new THREE.Vector3(0, 1, 0), c.turn || 0).add(g.position);
@@ -725,13 +721,12 @@ class Home3DView extends HTMLElement {
   _forget(id) { const b = this._bulbs[id]; for (const o of [b.fix, b.ball, b.hit, b.halo, b.pool]) o.removeFromParent(); this._pick = this._pick.filter((o) => o !== b.hit); delete this._bulbs[id]; }
   _kia(domain, key) { const e = Object.values(this._hass.entities).find((x) => x.platform === "kia_uvo" && x.translation_key === key && x.entity_id.startsWith(domain + ".")); return e && this._hass.states[e.entity_id]; }
   // Same neon color as the car's own page.
-  _neonColor() { const L = window.ev9Look; return L ? L.colors(L.id())[0] : "#ff1a1a"; }
   _carSync() {
     if (!this._carG) return;
     const home = this._kia("device_tracker", "location")?.state, e = this._es = this._evse(), was = this._charging;
     this._carHome = home === undefined || home === "home" || !!this._tryc; this._carG.visible = this._carHome; this._charging = e.on && this._carHome; this._warm = e.climate;
     for (const o of this._others) if (o.entity) { const st = this._hass.states[o.entity]?.state; o.g.visible = st === undefined || ["home", "on", "unknown", "unavailable"].includes(st); }
-    const c = this._neonColor(), q = this._evc; this._eye.visible = !window.ev9Look || window.ev9Look.id() !== "off"; this._eyeDot.material.color.set(c).lerp(new THREE.Color("#fff"), 0.25); this._eyeHalo.material.color.set(c);
+    const q = this._evc; 
     if (q) {
       const plug = e.plug && this._carHome, col = new THREE.Color(this._charging ? this._house.charger.color || "#2cf5a0" : "#8fc7ff"); q.out.visible = plug; q.idle.visible = !plug;
       q.U.col.value.copy(col); q.U.a.value = this._charging ? 1 : 0.38; q.U.run.value = this._charging ? 1 : 0; q.U.pct.value = Math.min(1, Math.max(0.01, (e.pct ?? 50) / 100)); q.led.color.set(this._charging ? col : plug ? "#8fc7ff" : "#3f5a74"); this._ev.U.cC.value.copy(col); this._ev.U.cA.value = this._charging ? 1 : 0;
@@ -747,25 +742,35 @@ class Home3DView extends HTMLElement {
     const face = ((this._house.facing ?? 180) * Math.PI) / 180, a = az - face;
     this._sun.position.set(-Math.sin(a) * 90, Math.max(14, Math.sin((el * Math.PI) / 180) * 110), Math.cos(a) * 90 + 20);
     this._sun.color.set("#8fa8d8").lerp(new THREE.Color("#fff4e2"), day).lerp(new THREE.Color("#ff9a55"), gold); this._sun.intensity = inside ? 0.7 + 0.55 * day : 0.42 + 2.4 * day;
+    // Rain clouds take the edge off the sun: softer light, fainter shadows, a grayer sky and a little haze.
+    const sky = Object.values(this._hass?.states || {}).find((q) => q.entity_id.startsWith("weather."))?.state, gray = inside ? 0 : { rainy: 0.8, pouring: 1, "lightning-rainy": 1, lightning: 0.9, hail: 0.9, snowy: 0.75, "snowy-rainy": 0.85, fog: 0.8, cloudy: 0.55 }[sky] || 0; this._sun.intensity *= 1 - 0.62 * gray * day;
     if (inside) { this._sun.position.set(-46, 88, 40); this._sun.color.set("#dbe4f5").lerp(new THREE.Color("#fff3e0"), day); this._sun.intensity = 0.8 + 0.5 * day; }
     const cam = this._sun.shadow.camera, R = inside ? 46 : 78; if (cam.right !== R) { cam.left = cam.bottom = -R; cam.right = cam.top = R; cam.near = 1; cam.far = 260; cam.updateProjectionMatrix(); }
-    this._sun.castShadow = this._view !== "all"; this._sun.shadow.intensity = inside ? 0.75 : 0.35 + 0.6 * day;
+    this._sun.castShadow = this._view !== "all"; this._sun.shadow.intensity = inside ? 0.75 : (0.35 + 0.6 * day) * (1 - 0.6 * gray * day);
     for (const r of Object.values(this._rooms)) if (r.lamp) r.lamp.castShadow = this._lv.lamp > 0 && this._view === r.fid;
     this._scene.environmentIntensity = inside ? 0.3 + 0.08 * day : 0.05 + 0.36 * day;
-    this._hemi.intensity = inside ? 0.45 + 0.1 * day : 0.34 + 0.5 * day; this._hemi.color.set(inside ? "#a9b6cc" : "#6f86ad").lerp(new THREE.Color("#eaf3ff"), day);
-    const low = new THREE.Color("#1d2f5c").lerp(new THREE.Color("#c4dcef"), day).lerp(new THREE.Color("#f3a56c"), gold * 0.7), top = new THREE.Color("#050b1f").lerp(new THREE.Color("#5d9bd8"), day).lerp(new THREE.Color("#46608f"), gold * 0.5);
-    const k = this._fk || 1; this._scene.background = inside ? new THREE.Color("#14171c") : low; this._scene.fog = inside ? null : new THREE.Fog(low.clone().multiplyScalar(lerp(0.3, 1, day)), 150 * k, 390 * k);
+    this._hemi.intensity = inside ? 0.45 + 0.1 * day : 0.34 + (0.5 + 0.45 * gray) * day; this._hemi.color.set(inside ? "#a9b6cc" : "#6f86ad").lerp(new THREE.Color("#eaf3ff"), day);
+    const low = new THREE.Color("#1d2f5c").lerp(new THREE.Color("#c4dcef"), day).lerp(new THREE.Color("#f3a56c"), gold * 0.7), top = new THREE.Color("#050b1f").lerp(new THREE.Color("#5d9bd8"), day).lerp(new THREE.Color("#46608f"), gold * 0.5); low.lerp(new THREE.Color("#a9b4bd"), 0.75 * gray * day); top.lerp(new THREE.Color("#7c8a98"), 0.8 * gray * day);
+    const k = this._fk || 1; this._scene.background = inside ? new THREE.Color("#14171c") : low; this._scene.fog = inside ? null : new THREE.Fog(low.clone().multiplyScalar(lerp(0.3, 1, day)), 150 * k * (this._mist = 1 - 0.25 * gray), 390 * k * this._mist);
     if (this._sky) { this._sky.u.top.value.copy(top); this._sky.u.low.value.copy(low); const n = smooth((-el - 3) / 9); this._sky.stars.material.opacity = 0.9 * n; this._sky.moon.material.opacity = smooth((4 - el) / 8); this._sky.glow.material.opacity = 0.5 * n * this._sky.full;
       const w = Object.values(this._hass?.states || {}).find((q) => q.entity_id.startsWith("weather."))?.state, cov = { sunny: 0.28, "clear-night": 0.2, partlycloudy: 0.52, windy: 0.4, cloudy: 0.82, fog: 0.9, rainy: 0.88, pouring: 0.95, lightning: 0.9, "lightning-rainy": 0.95, snowy: 0.88, "snowy-rainy": 0.9, hail: 0.9, "windy-variant": 0.6 }[w] ?? 0.32, u = this._sky.u, dull = smooth((cov - 0.6) / 0.3);
       u.cov.value = cov; u.lit.value.set("#26304c").lerp(new THREE.Color("#ffffff"), day).lerp(new THREE.Color("#ffb98a"), gold * 0.75).multiplyScalar(1 - 0.22 * dull); u.shade.value.set("#10172b").lerp(new THREE.Color("#a9bccd"), day).lerp(new THREE.Color("#8d6f86"), gold * 0.6).multiplyScalar(1 - 0.2 * dull);
       this._sky.stars.material.opacity *= 1 - 0.75 * cov; this._sky.moon.material.opacity *= 1 - 0.7 * dull; this._reflect(); }
+    this._weatherSync(inside);
     this._yardSync();
     if (this._ev) { const open = this._hass && this._kia("lock", "door_lock")?.state === "unlocked", q = inside ? 0.12 : lerp(0.42, 0.08, day); this._ev.paint.emissiveIntensity = open ? 1.7 : this._charging ? 0.8 : q; for (const o of this._others) o.paint.emissiveIntensity = q * 0.7; for (const o of [this._ev, ...this._others]) for (const m of o.shiny) m.envMapIntensity = inside ? 2.4 : lerp(0.55, 1.15, day); }
+  }
+  // Wet concrete and roof while it rains, and the falling rain itself on the outside views of the live page.
+  _weatherSync(inside) {
+    const w = Object.values(this._hass?.states || {}).find((q) => q.entity_id.startsWith("weather."))?.state, wet = /rain|pouring|hail/.test(w || "");
+    if (wet !== this._wetNow) { this._wetNow = wet; const done = new Set(); this._scene.traverse((o) => { for (const m of [o.material].flat()) if (m?.userData.wet && !done.has(m)) { done.add(m); const u = m.userData; u.dry ||= { r: m.roughness, c: m.color.clone() }; m.roughness = wet ? u.wet : u.dry.r; m.color.copy(u.dry.c).multiplyScalar(wet ? 0.5 : 1); } }); }
+    if (this._lite || !window.ev9Look?.weather) return;
+    if (!this._falls && !inside && w) { this._falls = window.ev9Look.weather(this._r.domElement.parentNode); this._falls.c.style.zIndex = "auto"; this._r.domElement.after(this._falls.c); } this._falls?.set(inside ? "" : w);
   }
   _chrome() {
     const h = this._hass, chips = [];
     const pct = this._kia("sensor", "ev_battery_percentage"), lock = this._kia("lock", "door_lock");
-    if (pct && this._config.car_path) chips.push(`<button class="chip ${this._charging ? "live" : lock?.state === "unlocked" ? "warn" : "ev"}" style="--n1:${this._neonColor()}" data-a="car">EV9 ${Math.round(+pct.state) || "–"}%${this._charging ? ", charging" : lock?.state === "unlocked" ? ", unlocked" : ""}</button>`);
+    if (pct && this._config.car_path) chips.push(`<button class="chip ${this._charging ? "live" : lock?.state === "unlocked" ? "warn" : "ev"}" style="--n1:#5b9dff" data-a="car">EV9 ${Math.round(+pct.state) || "–"}%${this._charging ? ", charging" : lock?.state === "unlocked" ? ", unlocked" : ""}</button>`);
     if (this._motion.length) chips.push(`<button class="chip" data-a="more" data-v="${esc(this._motion[0].entity_id)}">Motion: ${esc((h.areas[h.entities[this._motion[0].entity_id]?.area_id || h.devices[h.entities[this._motion[0].entity_id]?.device_id]?.area_id]?.name) || "somewhere")}</button>`);
     this._html(".chips", chips.join(""));
     const ids = this._viewLights(), on = ids.filter((id) => h.states[id]?.state === "on").length;
@@ -841,7 +846,7 @@ class Home3DView extends HTMLElement {
   _go(v, now) {
     if (!this._cam) return;
     const a = this._cam.aspect || 1, w = this._house.views?.[v] || {}, c = a < 0.9 && w.tall ? { ...w, ...w.tall } : w, fit = this._lite ? 1.12 : 1.45, k = a < fit ? Math.min(c.fit || 3, fit / a) : 1;
-    if (this._scene.fog) { this._scene.fog.near = 150 * k; this._scene.fog.far = 390 * k; } this._fk = k;
+    if (this._scene.fog) { this._scene.fog.near = 150 * k * (this._mist || 1); this._scene.fog.far = 390 * k * (this._mist || 1); } this._fk = k;
     const at = new THREE.Vector3(...(c.look || [0, 0, 0])), from = new THREE.Vector3(...(c.from || [10, 62, 52]));
     from.sub(at).multiplyScalar(k).add(at);
     if (now) { this._cam.position.copy(from); this._ctl.target.copy(at); this._ctl.update(); this._fly = null; }
@@ -915,7 +920,6 @@ class Home3DView extends HTMLElement {
       const idle = this._lv.rest > 0 && now - (this._touched || 0) > this._lv.rest;
       if (this._fly) { const f = this._fly; f.t = still ? 1 : Math.min(1, f.t + dt / (f.slow || 1.1)); const k = smooth(f.t); this._cam.position.lerpVectors(f.p0, f.p1, k); this._ctl.target.lerpVectors(f.a0, f.a1, k); if (f.t >= 1) this._fly = null; this._dirty = 2; }
       for (const g of Object.values(this._groups)) if (Math.abs(g.position.y - g.userData.to) > 0.02) { g.position.y = still ? g.userData.to : lerp(g.position.y, g.userData.to, 1 - Math.exp(-dt * 6)); this._r.shadowMap.needsUpdate = true; this._dirty = 2; }
-      if (this._eye?.visible && this._carHome && (this._charging || this._warm) && this._view !== "back" && !still && !idle && now - (this._ey || 0) > this._lv.run && (this._isOut() || this._groups[this._house.car.floor]?.visible)) { this._ey = now; const z = Math.sin(now / 420) * 1.75; this._eyeDot.position.z = z; this._eyeHalo.position.z = z; this._dirty = Math.max(this._dirty, 1); }
 // Charging: light runs along the cable and around the car. Slower on the home page and when nobody is touching the screen.
       if (this._charging && this._evc && !still && this._view !== "back" && (this._isOut() || this._groups[this._house.car.floor].visible) && now - (this._ch || 0) > (idle ? 800 : this._lv.run)) { this._ch = now; this._evc.U.t.value = this._ev.U.cT.value = (now / 1000) % 3600; this._dirty = Math.max(this._dirty, 1); }
       const E = this._ext; if (E && this._isOut()) { if (E.k !== E.to) this._extSet(still ? E.to : E.to > E.k ? Math.min(1, E.k + dt / 2.2) : Math.max(0, E.k - dt / 2.2), now / 1000); }
