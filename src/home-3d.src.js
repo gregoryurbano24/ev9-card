@@ -148,6 +148,15 @@ function checkLastVisit() {
   mem.set("open", null); addEventListener("pagehide", () => mem.set("open", null));
 }
 
+/* Camera angles for the home page. az: degrees around the house (0 is straight in front, minus is the left side), el: height angle.
+ * "of" says what has to fit in the free part of the page. The distance follows from that, so every screen shape gets a full view. */
+const SHOTS = {
+  home: { az: -26, el: 9, of: "all" }, drive: { az: -62, el: 11, of: "cars" }, porch: { az: 24, el: 9, of: "house" },
+  high: { az: -20, el: 40, of: "all" }, back: { view: "back" },
+};
+// The opening flight: from high above the roof, down across the front lawn, past the driveway, and back to the home view.
+const FLIGHT = [{ az: 62, el: 46, of: "all", far: 1.25 }, { az: 25, el: 30, of: "all", far: 0.95 }, { az: -12, el: 16, of: "all", far: 0.8 }, { az: -46, el: 11, of: "all", far: 0.8 }, SHOTS.home];
+
 class Home3DView extends HTMLElement {
   static getStubConfig() { return { house: null }; }
   constructor() {
@@ -166,20 +175,63 @@ class Home3DView extends HTMLElement {
     this._dispose(); this._shell();
     if (this.isConnected) this._start();
   }
-  set hass(h) { this._hass = h; if (this._scene) this._sync(); if (this._still && this._dirty > 0) this._shoot(); }
-  // As a picture: draw once, hand the picture over, and do nothing until something changes.
-  _shoot() {
-    if (!this._scene || !this._w) return; clearTimeout(this._sh);
-    this._sh = setTimeout(async () => {
-      const r = this._r; if (!r) return;
-      if (!this._ready) await this._compile(r);
-      if (this._r !== r) return; this._ready = true; this._dirty = 0;
-      if (this._ext) this._extSet(this._ext.to, 1); this._fly = null; this._dirty = 0;
-      this._r.render(this._scene, this._cam);
-      const src = this._photo(1800, 0.84), at = (o, y) => { const v = o.position.clone(); v.y += y; v.project(this._cam); return [(v.x + 1) / 2, (1 - v.y) / 2, v.z < 1]; };
-      const car = this._carG && this._carHome ? { tag: at(this._carG, 8.2), spot: at(this._carG, 1.2) } : null;
-      if (src) this.dispatchEvent(new CustomEvent("scene-picture", { detail: { src, car } }));
-    }, 60);
+  set hass(h) { this._hass = h; if (this._scene) this._sync(); }
+  /* ---------- pictures and flights for the home page ---------- */
+  // Resolves when the scene has a size and the graphics chip is ready. False if this device can't do it.
+  async ready() {
+    for (let i = 0; i < 300 && this.isConnected && !(this._scene && this._w); i++) await new Promise((f) => setTimeout(f, 20));
+    const r = this._r; if (!r || !this._w) return false; if (!this._ready) await this._compile(r);
+    return this._r === r && (this._ready = true);
+  }
+  get shaky() { return TOUCH && Date.now() - (+mem.get("cut") || 0) < 864e5; }
+  set room(rect) { this._rect = rect; }
+  _points(of) {
+    if (this._pts?.[of]) return this._pts[of]; const H = this._house, house = [], cars = [];
+    for (const r of H.exterior?.roofs || []) { const [a, b, c, d] = r.r; for (const x of [a, c]) for (const y of [b, d]) for (const z of [0, r.eave]) house.push([this.X(x), z, this.Z(y)]); house.push([this.X((a + c) / 2), r.eave + r.rise, this.Z((b + d) / 2)]); }
+    for (const g of [this._carG, ...this._others.map((o) => o.g)]) if (g) for (const x of [-9, 9]) for (const z of [-4, 4]) for (const y of [0, 6]) cars.push([g.position.x + x, g.position.y + y, g.position.z + z]);
+    const v = (l) => l.map((q) => new THREE.Vector3(...q)), t = cars.length ? { all: v([...house, ...cars]), house: v(house), cars: v([...cars, ...cars.map(([x, y, z]) => [x + 14, y ? 12 : 0, z])]) } : { all: v(house), house: v(house), cars: v(house) };
+    this._pts = t; return t[of];
+  }
+  // Works out where the camera has to stand so that everything asked for fits in the free part of the picture.
+  _frame({ az, el, of, far = 1, view }) {
+    if (view) { const w = this._house.views[view], a = this._cam.aspect, c = a < 0.9 && w.tall ? { ...w, ...w.tall } : w, at = new THREE.Vector3(...c.look), o = new THREE.Vector3(...c.from).sub(at), d = o.length(); return { az: Math.atan2(o.x, o.z), el: Math.asin(o.y / d), d: d * (a < 1.12 ? Math.min(c.fit || 3, 1.12 / a) : 1), at, sx: 0, sy: 0 }; }
+    const pts = this._points(of), [x0, y0, x1, y1] = this._rect || [0.03, 0.05, 0.97, 0.95], a = (az * Math.PI) / 180, e = (el * Math.PI) / 180;
+    const box = new THREE.Box3().setFromPoints(pts), at = box.getCenter(new THREE.Vector3()), f = 1 / Math.tan((this._cam.fov * Math.PI) / 360), asp = this._cam.aspect;
+    const dir = new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)), side = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a)), up = new THREE.Vector3().crossVectors(dir, side), q = new THREE.Vector3();
+    const see = (d) => { let l = 9, r = -9, b = 9, t = -9; for (const p of pts) { q.copy(p).sub(at); const w = d - q.dot(dir), x = ((q.dot(side) / w) * f) / asp, y = (q.dot(up) / w) * f; if (w < 2) return null; l = Math.min(l, x); r = Math.max(r, x); b = Math.min(b, y); t = Math.max(t, y); } return [l, r, b, t]; };
+    let lo = 20, hi = 420; for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2, v = see(m); if (v && v[1] - v[0] <= 2 * (x1 - x0) && v[3] - v[2] <= 2 * (y1 - y0)) hi = m; else lo = m; }
+    const v = see(hi); return { az: a, el: e, d: hi * far, at, sx: x0 + x1 - 1 - (v[0] + v[1]) / 2, sy: 1 - y0 - y1 - (v[2] + v[3]) / 2 };
+  }
+  _stand(c) {
+    const cam = this._cam, e = cam.projectionMatrix.elements; cam.position.set(Math.sin(c.az) * Math.cos(c.el), Math.sin(c.el), Math.cos(c.az) * Math.cos(c.el)).multiplyScalar(c.d).add(c.at); cam.lookAt(c.at);
+    cam.updateProjectionMatrix(); e[8] = -c.sx; e[9] = -c.sy; cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); cam.updateMatrixWorld();
+    const k = Math.max(1, c.d / 110); if (this._scene.fog) { this._scene.fog.near = 150 * k; this._scene.fog.far = 390 * k; } this._fk = k;
+  }
+  // One still picture from the given angle.
+  async take(id) {
+    if (!SHOTS[id] || (SHOTS[id].view && !this._house.views?.[SHOTS[id].view]) || !(await this.ready())) return null; if (this._ext) this._extSet(this._ext.to, 1);
+    this._stand(this._frame(SHOTS[id])); this._dirty = 0; this._r.render(this._scene, this._cam);
+    const at = (y) => { const v = this._carG.position.clone(); v.y += y; v.project(this._cam); return [(v.x + 1) / 2, (1 - v.y) / 2, v.z < 1]; }, car = this._carG && this._carHome && id !== "back" && id !== "porch" ? { tag: at(8.2), spot: at(1.2) } : null;
+    const src = this._photo(id === "home" ? 1800 : 1500, 0.84); return src && { id, src, car };
+  }
+  // Flies the opening path and ends exactly on the home view. Calls started() once the first frame is on the canvas.
+  async fly(ms, started) {
+    if (!(await this.ready())) return false; if (this._ext) this._extSet(this._ext.to, 1);
+    const r = this._r, path = FLIGHT.map((s) => this._frame(s)), n = path.length - 1, keys = ["az", "el", "d", "sx", "sy"], cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+    const pose = (t) => { const u = Math.min(n - 1e-6, t * n), i = Math.floor(u), f = u - i, P = (j) => path[Math.max(0, Math.min(n, j))], c = {}; for (const k of keys) c[k] = cr(P(i - 1)[k], P(i)[k], P(i + 1)[k], P(i + 2)[k], f); c.at = path[n].at; return c; };
+    this._stand(pose(0)); r.render(this._scene, this._cam); this._drawTag(); started?.();
+    return new Promise((done) => {
+      let t = 0, last = performance.now(), slow = 0, crawl = 0, n1 = 0;
+      const step = (now) => {
+        if (this._r !== r || !this.isConnected || document.hidden) return done(false);
+        const gap = now - last; last = now; t = Math.min(1, t + Math.min(gap, ++n1 < 4 ? 40 : 300) / ms); if (gap > 250 && ++crawl > 14) t = 1; // too slow to be a flight, so just land
+        if (gap > 70 && ++slow === 12 && !this._eased) { this._eased = true; r.setPixelRatio(Math.max(1, r.getPixelRatio() * 0.72)); r.setSize(this._w, this._h, false); } // keep it smooth on slower devices
+        if (this._charging && this._evc) this._evc.U.t.value = this._ev.U.cT.value = (now / 1000) % 3600;
+        this._stand(pose(0.45 * smooth(t) + 0.55 * (1 - (1 - t) ** 2.4))); r.render(this._scene, this._cam); this._drawTag();
+        if (t < 1) requestAnimationFrame(step); else done(true);
+      };
+      requestAnimationFrame(step);
+    });
   }
   // Lets the graphics chip prepare in the background, so the page stays responsive.
   async _compile(r) {
@@ -201,7 +253,7 @@ class Home3DView extends HTMLElement {
   }
   disconnectedCallback() {
     document.removeEventListener("visibilitychange", this._vis); for (const t of ["pointerdown", "wheel", "scroll"]) window.removeEventListener(t, this._stir, { capture: true });
-    clearTimeout(this._retry); clearTimeout(this._sh); clearTimeout(this._nap); cancelAnimationFrame(this._raf); this._raf = 0; this._dispose(); this._poster?.remove(); this._poster = null;
+    clearTimeout(this._retry); clearTimeout(this._nap); cancelAnimationFrame(this._raf); this._raf = 0; this._dispose(); this._poster?.remove(); this._poster = null;
   }
   _sleep() {
     if (!this._r) return; const card = this._q("ha-card");
@@ -269,7 +321,7 @@ class Home3DView extends HTMLElement {
       if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 7 && performance.now() - down[2] < 600) this._tap(e);
     });
     this._ro = new ResizeObserver(() => { const w = card.clientWidth, h = card.clientHeight; if (!w || !h || !this._r) return; const pr = Math.min(devicePixelRatio || 1, this._lv.ratio, Math.sqrt(this._lv.px / (w * h))); if (w === this._w && h === this._h && pr === r.getPixelRatio()) return; this._w = w; this._h = h; r.setPixelRatio(pr); r.setSize(w, h, false); this._cam.aspect = w / h; this._cam.updateProjectionMatrix(); if (this._held) { this._held = false; this._ctl.update(); } else this._go(this._view, true);
-      this._dirty = 2; if (this._still) this._shoot(); });
+      this._dirty = 2; });
     this._ro.observe(card); this._io = new IntersectionObserver((e) => { this._off = !e[e.length - 1].isIntersecting; }); this._io.observe(card);
     this._applyView(true);
     if (this._hass) this._sync();
@@ -277,7 +329,7 @@ class Home3DView extends HTMLElement {
     if (!this._still) { const r1 = r; this._ready = false; const go = () => { if (this._r === r1) { this._ready = true; this._dirty = 2; this._born = performance.now(); this._kick(); } }; this._compile(r).then(go, go); }
   }
   _dispose() {
-    this._ready = false; this._ro?.disconnect(); this._io?.disconnect(); this._off = false; this._ctl?.dispose();
+    this._ready = false; this._pts = null; this._ro?.disconnect(); this._io?.disconnect(); this._off = false; this._ctl?.dispose();
     this._scene?.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); o.shadow?.dispose?.(); for (const m of [o.material].flat()) { m?.map?.dispose(); m?.alphaMap?.dispose(); m?.emissiveMap?.dispose(); m?.dispose?.(); } });
     if (this._r) { this._r.dispose(); this._r.forceContextLoss(); this._r.domElement.remove(); }
     for (const m of Object.values(this._mats || {})) if (m?.isMaterial) { m.map?.dispose(); m.dispose(); }
