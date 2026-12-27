@@ -2,6 +2,8 @@
 
 One Home Assistant card for a Kia EV: range, battery, charging, climate, locks and open doors. It needs no other card plugins.
 
+**Version 0.15** moves the weather to the house: rain, snow and lightning fall over the home page and the outside 3D views while it is really happening, with wet concrete and a gray sky. The retro dash look now belongs to the EV9 page only, and the home page has a calmer look of its own.
+
 **Version 0.14** opens the home page with a flight around the house, then shows it from different angles. The whole house, the driveway and the cars always fit the screen. The round button starts the flight again, and "Move the camera" in the card settings turns it off.
 
 **Version 0.13.1** keeps you in the 3D house when you slide it with two fingers (the phone app reads that as "previous page").

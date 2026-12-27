@@ -1,6 +1,6 @@
 /* EV9 Card for Home Assistant. No other plugins needed.
  * Reads the vehicle from the "Kia Uvo / Hyundai Bluelink" (kia_uvo) integration. */
-const VERSION = "0.14.1";
+const VERSION = "0.15.0";
 const PLATFORM = "kia_uvo";
 const CONFIRM_MS = 5000;        // unlock must be tapped twice within this time
 const LIMIT_SEND_DELAY = 1500;  // several taps on a limit become one command
@@ -66,7 +66,6 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem("ev9-card:" + k)); } catch { return null; } },
   set(k, v) { try { v === null ? localStorage.removeItem("ev9-card:" + k) : localStorage.setItem("ev9-card:" + k, JSON.stringify(v)); } catch { /* fine */ } },
 };
-const WET = { rainy: "rain", pouring: "rain heavy", "lightning-rainy": "rain heavy storm", lightning: "storm", hail: "rain", snowy: "snow", "snowy-rainy": "snow" };
 const DULL = ["cloudy", "fog", "rainy", "pouring", "lightning-rainy", "snowy", "snowy-rainy", "hail", "lightning"];
 const SKYWORD = { "clear-night": "clear", partlycloudy: "partly cloudy", "lightning-rainy": "storms", lightning: "storms", pouring: "heavy rain", rainy: "rain", snowy: "snow", "snowy-rainy": "sleet", "windy-variant": "windy", exceptional: "" };
 
@@ -155,16 +154,6 @@ ha-card{display:block;overflow:hidden;border:0;border-radius:var(--ha-card-borde
 @keyframes road{from{transform:translateX(-300px)}to{transform:translateX(0)}}
 .moving .car img{animation:ride 1.1s ease-in-out infinite}
 @keyframes ride{50%{transform:translateY(-2px)}}
-.sky{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1}
-.sky i{position:absolute;top:-12%}
-.rain i{width:1.5px;height:58px;background:linear-gradient(transparent,#dbe7f2a0);animation:fall .75s linear infinite}
-.heavy i{animation-duration:.5s;width:2px}
-.snow i{width:6px;height:6px;border-radius:50%;background:#fff;opacity:.8;animation:fall 7s linear infinite}
-@keyframes fall{to{transform:translate(-24px,900px)}}
-.storm::after{content:"";position:absolute;inset:0;background:#e8f0ff;opacity:0;animation:bolt 9s infinite}
-.wrap:not(.live) .sky i,.wrap:not(.live) .storm::after{animation-play-state:paused}
-@keyframes bolt{0%,91%,94%,100%{opacity:0}92%{opacity:.5}95%{opacity:.3}}
-.fog .stage::after,.stage.fog::after{content:"";position:absolute;inset:45% 0 12%;background:linear-gradient(transparent,#cfd5da70,transparent);pointer-events:none}
 /* reactions */
 .turn{opacity:0}.blink .turn{animation:turn .42s 4 steps(2,jump-none)}
 @keyframes turn{from{opacity:1}to{opacity:0}}
@@ -319,6 +308,7 @@ const look = {
   },
   // The 3D engine is by far the largest file, so it is only fetched when a page really needs it.
   load3d: () => (look._3d ||= import(new URL(`./home-3d.js?v=${VERSION}`, import.meta.url)).catch((e) => { look._3d = null; throw e; })),
+  weather: (box) => new Weather(box),
   version: VERSION,
 };
 window.ev9Look = look;
@@ -570,7 +560,6 @@ class Ev9Card extends HTMLElement {
         <div class="chips"></div><div class="say" role="status"></div>
         <div class="gap"></div>
         ${image ? `<div class="car">${this._config.neon ? `<div class="under"></div><img class="mirror" alt="" src="${esc(image)}">` : ""}<img alt="" src="${esc(image)}">${this._config.neon ? `<div class="spill" style="--img:url('${esc(encodeURI(image))}')"></div>` : ""}${this._config.light_effects ? LIGHTS + (this._config.neon ? '<div class="eye"><i></i></div>' : "") : ""}<div class="scan"></div></div>` : ""}
-        <div class="sky"></div>
         <div class="streak"><i></i></div>
         <div class="base"><div class="bar" role="img"><div class="fill" style="width:0"></div><div class="mark" hidden></div></div><div class="stat"></div></div>
       </section>
@@ -743,7 +732,6 @@ class Ev9Card extends HTMLElement {
     const home = s.tracker?.state === "home" || !known(s.tracker);
     const driving = !home && s.engine?.state === "on" && !climateOn;
     on("dull", s.weather && DULL.includes(s.weather.state));
-    on("fog", home && s.weather?.state === "fog");
     on("moving", driving);
     on("busy", this._working());
     if (driving && sun === "night") on("lit", true);
@@ -751,7 +739,6 @@ class Ev9Card extends HTMLElement {
     this._q(".wrap").classList.toggle("fast", driving || this._working() || stage.classList.contains("show"));
     this._q(".wrap").classList.toggle("slow", charging);
     this._active = charging || driving || climateOn; this._live();
-    this._weather(home && s.weather ? WET[s.weather.state] || "" : "");
 
     const when = known(s.updated) ? new Date(s.updated.state) : null;
     const old = when && Date.now() - when > 12 * 3600000;
@@ -873,16 +860,6 @@ const mine = store.get("custom") || "#ff1a1a", dash = look.dash(this._config.das
     this._set(".facts", fact("Odometer", dist(s.odometer)) + fact("Next service in", dist(s.service)) + fact("Tires", s.tires?.state === "off" ? "OK" : "") + fact("12V battery", v12 === null ? "" : `${Math.round(v12)}%`));
   }
 
-  _weather(kind) {
-    if (this._kind === kind && this._parts[".sky"] !== undefined) return;
-    this._kind = kind;
-    this._q(".sky").className = `sky ${kind}`;
-    const n = kind.includes("heavy") ? 60 : kind.includes("rain") ? 34 : kind.includes("snow") ? 40 : 0;
-    this._set(".sky", Array.from({ length: n }, () => {
-      const r = Math.random, size = kind.includes("snow") ? `;scale:${(0.4 + r() * 0.9).toFixed(2)}` : "";
-      return `<i style="left:${(r() * 106).toFixed(1)}%;animation-delay:-${(r() * 7).toFixed(2)}s${size}"></i>`;
-    }).join(""));
-  }
   _countdown() {
     const el = this._built && this.shadowRoot.querySelector(".count");
     if (!el) return;
@@ -1050,6 +1027,56 @@ if (!customElements.get("ev9-card")) customElements.define("ev9-card", Ev9Card);
 window.customCards = window.customCards || [];
 window.customCards.push({ type: "ev9-card", name: "EV9 Card", description: "Range, charging, climate and locks for a Kia EV", preview: false });
 console.info(`EV9 Card ${VERSION}`);
+
+/* Rain, snow and lightning for the house. One small canvas over the picture, drawn about 30 times a second, and only while it is
+ * really raining or snowing, the page is open and the picture is on screen. It thins itself out if a device can't keep up. */
+const FALLS = { rainy: ["rain", 1], pouring: ["rain", 2], "lightning-rainy": ["rain", 1.7, true], lightning: ["rain", 0, true], hail: ["rain", 1.2], snowy: ["snow", 1], "snowy-rainy": ["rain", 0.8] };
+class Weather {
+  constructor(box) {
+    const c = (this.c = document.createElement("canvas")); c.className = "falls"; c.setAttribute("aria-hidden", "true"); c.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;opacity:0;transition:opacity 1.5s"; box.append(c); this.g = c.getContext("2d");
+    this.seen = true; this.ro = new ResizeObserver(() => this._fit()); this.ro.observe(c);
+    this.io = new IntersectionObserver((l) => { this.seen = l.at(-1).isIntersecting; this._go(); }); this.io.observe(c);
+    this.vis = () => this._go(); document.addEventListener("visibilitychange", this.vis);
+  }
+  set(state) { const f = FALLS[state] || null, k = f ? state : ""; if (k === this.k) return; this.k = k; this.f = f; this.c.style.opacity = f ? 1 : 0; if (f) this._fit(); this._go(); }
+  _fit() {
+    const w = this.c.clientWidth, h = this.c.clientHeight; if (!w || !h || !this.f) return; const q = Math.min(1.25, devicePixelRatio || 1, Math.sqrt(1.3e6 / (w * h)));
+    this.c.width = w * q; this.c.height = h * q; this.g.scale(q, q); this.w = w; this.h = h; this.rings = [];
+    const snow = this.f[0] === "snow", n = Math.min(snow ? 160 : 340, Math.round(((w * h) / (snow ? 7000 : 3000)) * this.f[1])), R = Math.random;
+    this.d = Array.from({ length: n }, () => { const z = R(); return { z, x: R() * w * 1.2, y: R() * h, g: h * (0.62 + 0.36 * z), s: R() * 6 }; }); this._paint(0, 0);
+  }
+  _go() {
+    const on = this.f && this.seen && !document.hidden && this.c.isConnected; if (!on || this.raf) return; let last = performance.now(), late = 0;
+    if (matchMedia("(prefers-reduced-motion:reduce)").matches) return this._paint(0, 0);
+    const step = (now) => {
+      if (!this.f || !this.seen || document.hidden || !this.c.isConnected) { this.raf = 0; return; } this.raf = requestAnimationFrame(step); const gap = now - last; if (gap < 30) return; last = now;
+      if (gap > 75 && gap < 1000 && ++late > 25 && this.d?.length > 40) { late = 0; this.d.length = Math.round(this.d.length * 0.6); } // lighten the load
+      this._paint(Math.min(gap, 80) / 1000, now / 1000);
+    };
+    this.raf = requestAnimationFrame(step);
+  }
+  _paint(dt, t) {
+    const { g, w, h, d } = this; if (!d) return; g.clearRect(0, 0, w, h);
+    if (this.f[0] === "snow") {
+      g.fillStyle = "#fff"; for (const p of d) { p.y += (26 + 46 * p.z) * dt; p.x += Math.sin(t * 0.7 + p.s) * 9 * dt; if (p.y > h) { p.y = -6; p.x = Math.random() * w * 1.1; } g.globalAlpha = 0.45 + 0.45 * p.z; g.beginPath(); g.arc(p.x, p.y, 1 + 1.9 * p.z, 0, 7); g.fill(); } g.globalAlpha = 1; return;
+    }
+    g.strokeStyle = "#eef4fc"; g.lineCap = "round";
+    // Three depths, far to near. Each depth is a single stroke, which is what keeps this cheap.
+    for (let k = 0; k < 3; k++) {
+      g.beginPath(); g.lineWidth = [0.9, 1.3, 1.8][k]; g.globalAlpha = [0.3, 0.45, 0.62][k];
+      for (const p of d) {
+        if (Math.min(2, (p.z * 3) | 0) !== k) continue; const v = 620 + 620 * p.z, L = 9 + 20 * p.z; p.y += v * dt; p.x -= v * 0.13 * dt;
+        if (p.y > p.g) { if (this.rings.length < 46 && dt) this.rings.push([p.x, p.g, 0, p.z]); p.y = -L - Math.random() * h * 0.25; p.x = Math.random() * w * 1.2; p.g = h * (0.6 + 0.24 * p.z + Math.random() * 0.15); }
+        g.moveTo(p.x, p.y); g.lineTo(p.x + L * 0.13, p.y - L);
+      }
+      g.stroke();
+    }
+    g.lineWidth = 0.9; this.rings = this.rings.filter((r) => (r[2] += dt * 4) < 1); for (const [x, y, a, z] of this.rings) { g.globalAlpha = 0.55 * (1 - a); g.beginPath(); g.ellipse(x, y, (2 + 5 * z) * (0.3 + a), (0.8 + 1.8 * z) * (0.3 + a), 0, 0, 7); g.stroke(); }
+    if (this.f[2] && dt) { if (!this.bolt || t > this.bolt + 1) this.bolt = t + 9 + Math.random() * 14; const a = t - this.bolt + 0.6; if (a > 0 && a < 0.6) { g.globalAlpha = 0.3 * (a < 0.12 ? a / 0.12 : 1 - (a - 0.12) / 0.48); g.fillStyle = "#e8f0ff"; g.fillRect(0, 0, w, h); } }
+    g.globalAlpha = 1;
+  }
+  stop() { this.f = null; cancelAnimationFrame(this.raf); this.raf = 0; this.ro.disconnect(); this.io.disconnect(); document.removeEventListener("visibilitychange", this.vis); this.c.width = 0; this.c.remove(); }
+}
 
 /* The phone app turns a two-finger swipe into "previous page", which is the same move that slides the 3D model.
  * So the 3D page keeps a spare step in the history, at its own address. A swipe on the model lands on that step, which changes
