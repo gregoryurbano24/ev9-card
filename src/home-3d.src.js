@@ -145,7 +145,8 @@ let checked = false;
 function checkLastVisit() {
   if (checked) return; checked = true; const t = +mem.get("open"), n = Date.now() - (+mem.get("cut") || 0) < 7 * 864e5;
   if (TOUCH && t && Date.now() - t < 6 * 3600e3) { if (n) { mem.set("auto", "light"); mem.set("cut", null); } else mem.set("cut", Date.now()); }
-  mem.set("open", null); addEventListener("pagehide", () => mem.set("open", null));
+  mem.set("open", null); addEventListener("pagehide", () => { mem.set("open", null); mem.set("flight", null); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) mem.set("flight", null); });
 }
 
 /* Camera angles for the home page. az: degrees around the house (0 is straight in front, minus is the left side), el: height angle.
@@ -183,7 +184,8 @@ class Home3DView extends HTMLElement {
     const r = this._r; if (!r || !this._w) return false; if (!this._ready) await this._compile(r);
     return this._r === r && (this._ready = true);
   }
-  get shaky() { return TOUCH && Date.now() - (+mem.get("cut") || 0) < 864e5; }
+  // True for a day if the device closed the page in the middle of a flight. The button still works then.
+  get shaky() { return TOUCH && Date.now() - (+mem.get("flight") || 0) < 864e5; }
   set room(rect) { this._rect = rect; }
   _points(of) {
     if (this._pts?.[of]) return this._pts[of]; const H = this._house, house = [], cars = [];
@@ -220,8 +222,9 @@ class Home3DView extends HTMLElement {
     const r = this._r, path = FLIGHT.map((s) => this._frame(s)), n = path.length - 1, keys = ["az", "el", "d", "sx", "sy"], cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
     const pose = (t) => { const u = Math.min(n - 1e-6, t * n), i = Math.floor(u), f = u - i, P = (j) => path[Math.max(0, Math.min(n, j))], c = {}; for (const k of keys) c[k] = cr(P(i - 1)[k], P(i)[k], P(i + 1)[k], P(i + 2)[k], f); c.at = path[n].at; return c; };
     this._stand(pose(0)); r.render(this._scene, this._cam); this._drawTag(); started?.();
-    return new Promise((done) => {
-      let t = 0, last = performance.now(), slow = 0, crawl = 0, n1 = 0;
+    mem.set("flight", Date.now());
+    return new Promise((end) => {
+      const done = (v) => { mem.set("flight", null); end(v); }; let t = 0, last = performance.now(), slow = 0, crawl = 0, n1 = 0;
       const step = (now) => {
         if (this._r !== r || !this.isConnected || document.hidden) return done(false);
         const gap = now - last; last = now; t = Math.min(1, t + Math.min(gap, ++n1 < 4 ? 40 : 300) / ms); if (gap > 250 && ++crawl > 14) t = 1; // too slow to be a flight, so just land
