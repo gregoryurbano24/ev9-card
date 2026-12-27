@@ -1,6 +1,6 @@
 /* EV9 Card for Home Assistant. No other plugins needed.
  * Reads the vehicle from the "Kia Uvo / Hyundai Bluelink" (kia_uvo) integration. */
-const VERSION = "0.13.0";
+const VERSION = "0.13.1";
 const PLATFORM = "kia_uvo";
 const CONFIRM_MS = 5000;        // unlock must be tapped twice within this time
 const LIMIT_SEND_DELAY = 1500;  // several taps on a limit become one command
@@ -1051,6 +1051,31 @@ window.customCards = window.customCards || [];
 window.customCards.push({ type: "ev9-card", name: "EV9 Card", description: "Range, charging, climate and locks for a Kia EV", preview: false });
 console.info(`EV9 Card ${VERSION}`);
 
+/* The phone app turns a two-finger swipe into "previous page", which is the same move that slides the 3D model.
+ * So the 3D page keeps a spare step in the history, at its own address. A swipe on the model lands on that step, which changes
+ * nothing on screen, and is then put back. Going back any other way passes straight through to the page before. */
+class SwipeGuard {
+  constructor(card) {
+    this.card = card; this.fingers = new Set(); this.until = 0; this.path = location.pathname;
+    const two = () => { if (this.fingers.size > 1) { this.place(); this.until = performance.now() + 1500; } }, lift = (e) => { this.fingers.delete(e.pointerId); if (e.type === "pointerup") this.place(); };
+    this.on = {
+      pointerdown: (e) => { if (e.pointerType !== "touch") return; if (e.isPrimary) this.fingers.clear(); const p = e.composedPath(); if (p[0].localName === "canvas" && p.includes(card)) this.fingers.add(e.pointerId); two(); },
+      pointermove: (e) => { if (this.fingers.has(e.pointerId)) two(); }, pointerup: lift, pointercancel: lift,
+      popstate: () => { if (history.state?.house3d !== "base" || location.pathname !== this.path) return; if (performance.now() < this.until) history.forward(); else history.back(); },
+    };
+    for (const [k, f] of Object.entries(this.on)) window.addEventListener(k, f, { capture: true, passive: true });
+    // Browsers skip steps that were added without a tap, so right after the tap that opened this page is the best moment.
+    if (navigator.userActivation?.isActive) this.place();
+  }
+  place() {
+    if (location.pathname !== this.path || history.state?.dialog) return; const s = history.state || {};
+    if (s.house3d === "front" && (this.placed || window.navigation?.canGoForward === false)) { this.placed = true; return; }
+    if (this.placed && s.house3d === "base") return; // on its way back already
+    history.replaceState({ ...s, house3d: "base" }, "", location.href); history.pushState({ ...s, house3d: "front" }, "", location.href); this.placed = true;
+  }
+  stop() { for (const [k, f] of Object.entries(this.on)) window.removeEventListener(k, f, { capture: true }); }
+}
+
 // Stands in for the 3D house until its engine has arrived: the last picture shows at once, the live model takes over when it is ready.
 class Home3DCard extends HTMLElement {
   static getStubConfig() { return { house: null }; }
@@ -1059,7 +1084,8 @@ class Home3DCard extends HTMLElement {
   set hass(h) { this._hass = h; if (this._view) this._view.hass = h; }
   getCardSize() { return 14; }
   getGridOptions() { return { columns: "full", rows: "auto" }; }
-  connectedCallback() { this._open(); }
+  connectedCallback() { if (navigator.maxTouchPoints > 0) this._guard ||= new SwipeGuard(this); this._open(); }
+  disconnectedCallback() { this._guard?.stop(); this._guard = null; }
   async _open() {
     if (this._view || this._busy) return; this._busy = true;
     const root = this.shadowRoot; let pic;
