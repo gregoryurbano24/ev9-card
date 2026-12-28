@@ -248,6 +248,7 @@ class Home3DView extends HTMLElement {
   getCardSize() { return 14; }
   getGridOptions() { return { columns: "full", rows: "auto" }; }
   connectedCallback() {
+    clearInterval(this._min); this._min = setInterval(() => { if (this._scene && this._hass && !document.hidden) this._sync(); }, 30000);
     checkLastVisit(); if (this._house && !this._scene) this._start(); this._loop();
     // In the background the scene is put away, so the device has no reason to close the page.
     this._vis ||= () => { if (document.hidden) { if (TOUCH) this._sleep(); } else this._wake(); };
@@ -255,6 +256,7 @@ class Home3DView extends HTMLElement {
     document.addEventListener("visibilitychange", this._vis); for (const t of ["pointerdown", "wheel", "scroll"]) window.addEventListener(t, this._stir, { passive: true, capture: true }); this._stir();
   }
   disconnectedCallback() {
+    clearInterval(this._min);
     document.removeEventListener("visibilitychange", this._vis); for (const t of ["pointerdown", "wheel", "scroll"]) window.removeEventListener(t, this._stir, { capture: true });
     clearTimeout(this._retry); clearTimeout(this._nap); cancelAnimationFrame(this._raf); this._raf = 0; this._dispose(); this._poster?.remove(); this._poster = null;
   }
@@ -634,7 +636,7 @@ class Home3DView extends HTMLElement {
   }
   /* what time of day the outside view shows: the real sun, or a preview */
   _sunNow() {
-    const s = this._hass?.states["sun.sun"], real = { el: s?.attributes?.elevation ?? 30, az: s?.attributes?.azimuth ?? 180, down: s ? (s.state === "below_horizon" || (s.state !== "above_horizon" && (s.attributes?.elevation ?? 30) < -0.83)) : false };
+    const real = window.ev9Look.sun(this._hass);
     return this._peek === "night" ? { el: -20, az: 250, down: true } : this._peek === "day" ? { el: 38, az: 200, down: false } : real;
   }
   _extSync() {
@@ -684,9 +686,10 @@ class Home3DView extends HTMLElement {
     const h = this._hass, H = this._house;
     // Most updates have nothing to do with this picture, so compare only what is drawn here.
     const count = Object.keys(h.states).length;
-    if (!this._watch || this._ents !== h.entities || this._count !== count) { this._watch = Object.keys(h.states).filter((id) => /^(light|media_player|lock|sun|device_tracker|weather|climate)\./.test(id) || /motion|occupancy|ev_battery|ev_charg|estimated_charge/.test(id) || h.entities[id]?.platform === "chargepoint"); this._count = count; this._ents = h.entities; force = true; }
-    if (!force && this._seen && this._watch.every((id) => h.states[id] === this._seen[id])) return;
-    this._seen = {}; let sig = ""; for (const id of this._watch) { const q = this._seen[id] = h.states[id]; if (!q) continue; const t = q.attributes; sig += id + q.state + (id.startsWith("light.") ? `${t.brightness}${t.rgb_color}${t.effect || ""}` : id.startsWith("sun.") ? Math.round(t.elevation * 2) + "/" + Math.round(t.azimuth / 2) : id.startsWith("weather.") ? t.wind_speed : "") + ";"; }
+    if (!this._watch || this._ents !== h.entities || this._count !== count) { this._watch = Object.keys(h.states).filter((id) => /^(light|media_player|lock|device_tracker|weather|climate)\./.test(id) || /motion|occupancy|ev_battery|ev_charg|estimated_charge/.test(id) || h.entities[id]?.platform === "chargepoint"); this._count = count; this._ents = h.entities; force = true; }
+    const sun = window.ev9Look.sun(h), sky = Math.round(sun.el * 2) + "/" + Math.round(sun.az / 2);
+    if (!force && this._seen && sky === this._skyWas && this._watch.every((id) => h.states[id] === this._seen[id])) return;
+    this._skyWas = sky; this._seen = {}; let sig = sky; for (const id of this._watch) { const q = this._seen[id] = h.states[id]; if (!q) continue; const t = q.attributes; sig += id + q.state + (id.startsWith("light.") ? `${t.brightness}${t.rgb_color}${t.effect || ""}` : id.startsWith("weather.") ? t.wind_speed : "") + ";"; }
     if (sig === this._sig && !force) return;
     this._sig = sig;
     for (const r of Object.values(this._rooms)) {
@@ -924,7 +927,7 @@ class Home3DView extends HTMLElement {
       if (this._charging && this._evc && !still && this._view !== "back" && (this._isOut() || this._groups[this._house.car.floor].visible) && now - (this._ch || 0) > (idle ? 800 : this._lv.run)) { this._ch = now; this._evc.U.t.value = this._ev.U.cT.value = (now / 1000) % 3600; this._dirty = Math.max(this._dirty, 1); }
       const E = this._ext; if (E && this._isOut()) { if (E.k !== E.to) this._extSet(still ? E.to : E.to > E.k ? Math.min(1, E.k + dt / 2.2) : Math.max(0, E.k - dt / 2.2), now / 1000); }
       // Keep the opening view as a picture, so it can appear at once next time.
-      if (this._born && !this._dirty && now - this._born > 3000) { this._born = 0; if (this._view === "outside" && !this._peek && !this._tryc && !this._fly && !this._moved) try { this._r.render(this._scene, this._cam); mem.set("pic", JSON.stringify({ up: this._hass?.states["sun.sun"]?.state === "above_horizon", w: innerWidth, src: this._photo(1600, 0.8) })); } catch { /* no room for it */ } }
+      if (this._born && !this._dirty && now - this._born > 3000) { this._born = 0; if (this._view === "outside" && !this._peek && !this._tryc && !this._fly && !this._moved) try { this._r.render(this._scene, this._cam); mem.set("pic", JSON.stringify({ up: !window.ev9Look.sun(this._hass).down, w: innerWidth, src: this._photo(1600, 0.8) })); } catch { /* no room for it */ } }
       this._ctl.update(); if (this._isOut() && this._cam.position.y < 3) this._cam.position.y = 3;
       if (this._dirty > 0) {
         this._dirty--; if (this._fly || !this._charging) this._busyAt = now; this._r.render(this._scene, this._cam); if (!this._isOut()) this._drawLabels(); this._drawTag();
