@@ -35,7 +35,7 @@ const S = 62; // dots per foot
 function skin(kind, m, color) {
   const w = 1024, h = 1024, sideH = Math.ceil(m.H * S), face = Math.ceil(m.W * S);
   const make = (glow) => {
-    const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d");
+    const c = document.createElement("canvas"); const q = glow ? 0.5 : 1; c.width = w * q; c.height = h * q; const g = c.getContext("2d"); g.scale(q, q);
     g.fillStyle = glow ? "#000" : color; g.fillRect(0, 0, w, h); if (glow) g.globalCompositeOperation = "lighter";
     // side: x along the car (front at left), y up
     const X = (x) => (x + m.L / 2) * S, Y = (y) => (m.H - y) * S, line = (pts, wd, col, close) => { g.beginPath(); pts.forEach(([a, b], i) => g[i ? "lineTo" : "moveTo"](a, b)); if (close) g.closePath(); g.lineWidth = wd; g.strokeStyle = col; g.lineJoin = "round"; g.stroke(); };

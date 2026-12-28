@@ -5,6 +5,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { Kit, BUILD } from "./furn.js";
 import { buildCar, buildCharging } from "./cars.js";
+import { bake, brickTex, detailMats, flagstone, pane as glassPane, sidingTex, softShade, trimOut, underCar, yardExtras } from "./details.js";
 import { freeAfterUpload, lean, plant, season, yardUniforms, groundMaterial, concrete, mulch, horizon } from "./yard.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -66,13 +67,7 @@ function makeMaterials(colors) {
   const c = { brick: "#8c3d33", mortar: "#a88f84", siding: "#84817d", trim: "#ece9e2", roof: "#474a50", metal: "#2f3236", grass: "#5f8f45", drive: "#b9b5ac", door: "#9fc3c8", shutter: "#26282b", wood: "#b07b45", vinyl: "#a39a90", carpet: "#d6cdbf", tile: "#d6bfa1", hall: "#8b7f74", concrete: "#a5a49f", garage: "#53565b", deck: "#77716a", mulch: "#7a4a35", ...colors };
   const M = (map, extra) => new THREE.MeshStandardMaterial({ map, roughness: 0.95, ...extra });
   const flat = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
-  const brick = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = c.mortar; g.fillRect(0, 0, w, h);
-    for (let r = 0; r < 16; r++) for (let i = -1; i < 8; i++) { g.fillStyle = shade(c.brick, 0.8 + rnd() * 0.42); g.fillRect(i * 32 + (r % 2) * 16 + 1, r * 16 + 1, 30, 14); }
-  }, 5);
-  const siding = canvasTex(64, 128, (g, w, h) => {
-    for (let r = 0; r < 8; r++) { g.fillStyle = c.siding; g.fillRect(0, r * 16, w, 16); g.fillStyle = shade(c.siding, 0.62); g.fillRect(0, r * 16 + 14, w, 2); }
-  }, 5);
+  const brick = brickTex(c.brick, c.mortar), siding = sidingTex(c.siding);
   const roof = canvasTex(256, 256, (g, w, h) => {
     for (let r = 0; r < 16; r++) for (let i = -1; i < 16; i++) { g.fillStyle = shade(c.roof, 0.78 + rnd() * 0.42); g.fillRect(i * 16 + (r % 2) * 8, r * 16, 16, 15); }
     g.fillStyle = "#0003"; for (let r = 0; r < 16; r++) g.fillRect(0, r * 16 + 14, w, 2);
@@ -339,7 +334,7 @@ class Home3DView extends HTMLElement {
     if (this._r) { this._r.dispose(); this._r.forceContextLoss(); this._r.domElement.remove(); }
     for (const m of Object.values(this._mats || {})) if (m?.isMaterial) { m.map?.dispose(); m.dispose(); }
     this._mats = this._kit = this._glow = null; this._pick = []; this._panes = []; this._w = this._h = 0; this._watch = null; this._shKey = null; if (this._scene) mem.set("open", null);
-    this._env?.dispose(); this._skyEnv?.dispose(); this._skyEnv = this._glass = this._skyKey = this._yu = null; this._strands = []; this._screens = null; this._cars = this._carG = this._ev = this._evc = this._pad = null; this._others = []; this._tag?.remove(); this._tag = null; this._ext = this._sky = null;
+    this._env?.dispose(); this._skyEnv?.dispose(); this._skyEnv = this._glass = this._skyKey = this._yu = null; this._strands = []; this._screens = null; this._cars = this._carG = this._ev = this._dark = null; this._evc = this._pad = null; this._others = []; this._tag?.remove(); this._tag = null; this._ext = this._sky = null;
     this._r = this._scene = this._ctl = this._env = null;
   }
   _isOut() { return ["outside", "back", "drive"].includes(this._view); }
@@ -510,13 +505,15 @@ class Home3DView extends HTMLElement {
       } else if (r.type === "shed") G.add(poly([[x0, y, z1], [x1, y, z1], [x1, top, z0], [x0, top, z0]], [[0, 1, 2], [0, 2, 3]], mat, along));
       if (r.type !== "gable" && !r.plain) for (const [w, dd, x, z] of [[x1 - x0, 0.3, (x0 + x1) / 2, z1], [x1 - x0, 0.3, (x0 + x1) / 2, z0], [0.3, z1 - z0, x0, (z0 + z1) / 2], [0.3, z1 - z0, x1, (z0 + z1) / 2]]) G.add(box(w, 0.7, dd, x, y - 0.3, z, M.trim));
     }
+    const D = detailMats(M); this._dark = D.shade; const plain = (w, h, d, x, y, z, m) => { const q = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); q.position.set(x, y, z); return q; };
     for (const w of E.windows || []) {
-      const g = new THREE.Group(), pane = new THREE.MeshStandardMaterial({ color: w.color ? M.c[w.color] || w.color : "#5f7180", roughness: w.color ? 0.5 : 0.07, metalness: w.color ? 0.05 : 0.92, emissive: "#ffcf8a", emissiveIntensity: 0 });
+      const g = new THREE.Group(), pane = !w.color ? glassPane(D) : w.color === "door" ? D.door : new THREE.MeshStandardMaterial({ color: M.c[w.color] || w.color, roughness: 0.5, metalness: 0.05 });
       const n = w.n || 1, pw = w.w / n;
       if (!w.bare) g.add(box(w.w + 0.7, w.h + 0.7, 0.3, 0, 0, 0, M.trim));
-      for (let i = 0; i < n; i++) { g.add(box(pw - 0.35, w.h, 0.2, (i - (n - 1) / 2) * pw, 0, 0.12, pane)); if (!w.color) g.add(box(pw - 0.35, 0.18, 0.08, (i - (n - 1) / 2) * pw, 0, 0.26, M.trim)); }
+      for (let i = 0; i < n; i++) { g.add(w.color === "garage" ? box(pw - 0.35, w.h, 0.2, (i - (n - 1) / 2) * pw, 0, 0.12, pane) : plain(pw - 0.35, w.h, 0.2, (i - (n - 1) / 2) * pw, 0, 0.12, pane)); if (!w.color) g.add(box(pw - 0.35, 0.18, 0.08, (i - (n - 1) / 2) * pw, 0, 0.26, M.trim)); }
       if (w.arch) { const rim = new THREE.Mesh(new THREE.CircleGeometry(w.w / 2 + 0.35, 24, 0, Math.PI), M.trim), a = new THREE.Mesh(new THREE.CircleGeometry(w.w / 2 - 0.15, 24, 0, Math.PI), pane); rim.position.set(0, w.h / 2, 0.16); a.position.set(0, w.h / 2, 0.24); g.add(rim, a); }
-      if (w.shutters) for (const s of [-1, 1]) g.add(box(1.3, w.h + 0.3, 0.25, s * (w.w / 2 + 1.15), 0, 0.05, M.shutter));
+      if (w.shutters) for (const s of [-1, 1]) g.add(plain(1.3, w.h + 0.3, 0.25, s * (w.w / 2 + 1.15), 0, 0.05, D.shutter));
+      if (w.color === "door") { const k = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), D.brass); k.position.set(w.w / 2 - 0.5, -0.2, 0.32); g.add(k); }
       if (w.color === "garage") { // raised panels with a row of small windows on top
         const cols = Math.round(w.w / 2); pane.map = canvasTex(cols * 128, 512, (g, W, H) => { g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); for (let r = 0; r < 4; r++) for (let i = 0; i < cols; i++) { const x = i * 128 + 10, y = r * 128 + 14; if (!r) { g.fillStyle = "#1a222b"; g.fillRect(x, y + 22, 108, 60); g.fillStyle = "#d8d8d8"; for (const k of [27, 54, 81]) g.fillRect(x + k - 2, y + 22, 4, 60); g.fillRect(x, y + 50, 108, 4); g.strokeStyle = "#cfcfcf"; g.lineWidth = 5; g.strokeRect(x, y + 22, 108, 60); } else { g.fillStyle = "#8f8f8f"; g.fillRect(x, y, 108, 98); g.fillStyle = "#f4f4f4"; g.fillRect(x + 3, y + 4, 105, 94); g.fillStyle = "#c6c6c6"; g.fillRect(x + 14, y + 14, 80, 70); g.fillStyle = "#fbfbfb"; g.fillRect(x + 17, y + 18, 77, 66); } } g.fillStyle = "#6a6a6a"; for (let r = 1; r < 4; r++) g.fillRect(0, r * 128 - 2, W, 5); }, 1); pane.map.repeat.set(1 / (pw - 0.35), 1 / w.h); pane.color.multiplyScalar(1.25); pane.needsUpdate = true;
       } else if (w.lines) for (let i = 1; i < w.lines; i++) g.add(box(w.w - 0.4, 0.12, 0.05, 0, -w.h / 2 + (w.h * i) / w.lines, 0.25, M.shutter));
@@ -535,14 +532,16 @@ class Home3DView extends HTMLElement {
       for (const y of [3, 0.35]) { const g = new THREE.BoxGeometry(Math.hypot(L, zb - za), 0.12, 0.12); g.rotateZ(tilt); g.rotateY(ry); K.put(g, M.iron, X((a + c) / 2), (za + zb) / 2 + y, Z((b + d) / 2)); }
       for (let i = 0; i <= n; i++) { const t = i / n; K.put(new THREE.BoxGeometry(0.06, 3, 0.06), M.iron, X(lerp(a, c, t)), lerp(za, zb, t) + 1.5, Z(lerp(b, d, t))); }
     }
-    K.flush(G);
-    const n = 150, W = 460, pg = new THREE.PlaneGeometry(W, W, n, n); pg.rotateX(-Math.PI / 2);
+    trimOut(E, { K, M, D, X, Z, ground: (x, y) => this._ground(x, y) }); yardExtras(G, E, { K, M, D, X, Z, U, ground: (x, y) => this._ground(x, y) });
+    K.flush(G); G.add(softShade(E, { D, X, Z, ground: (x, y) => this._ground(x, y) }));
+    const n = 108, W = 460, pg = new THREE.PlaneGeometry(W, W, n, n); pg.rotateX(-Math.PI / 2);
     const p = pg.attributes.position, uv = pg.attributes.uv;
     for (let i = 0; i < p.count; i++) { let x = p.getX(i), z = p.getZ(i); const m = Math.max(Math.abs(x), Math.abs(z)) || 1, l = Math.hypot(x, z) || 1; x *= m / l; z *= m / l; p.setXYZ(i, x, this._ground(x + this._cx, z + this._cy), z); uv.setXY(i, x / 22, z / 22); }
-    pg.computeVertexNormals(); G.add(new THREE.Mesh(pg, groundMaterial(S, U, Z(E.woods ?? -9999))));
-    const slab = concrete(); slab.userData.wet = 0.24; const bed = mulch(U);
-    for (const d of E.paths || []) { const [a, b, c, e] = d.r, pg2 = new THREE.PlaneGeometry(c - a, e - b, 24, 24); pg2.rotateX(-Math.PI / 2); const q = pg2.attributes.position; for (let i = 0; i < q.count; i++) { const x = q.getX(i) + (a + c) / 2, y = q.getZ(i) + (b + e) / 2; q.setXYZ(i, X(x), this._ground(x, y) + (d.up || 0.12), Z(y)); } { const u = pg2.attributes.uv, ft = d.m === "mulch" ? 6 : 12; for (let i = 0; i < q.count; i++) u.setXY(i, q.getX(i) / ft, q.getZ(i) / ft); } pg2.computeVertexNormals(); G.add(new THREE.Mesh(pg2, d.m === "drive" ? slab : d.m === "mulch" ? bed : M[d.m])); }
+    pg.computeVertexNormals(); const land = new THREE.Mesh(pg, groundMaterial(S, U, Z(E.woods ?? -9999))); land.renderOrder = -2; G.add(land);
+    const slab = concrete(); slab.userData.wet = 0.24; slab.color.set("#dedcd8"); const bed = mulch(U); let flag;
+    for (const d of E.paths || []) { const [a, b, c, e] = d.r, pg2 = new THREE.PlaneGeometry(c - a, e - b, 12, 12); pg2.rotateX(-Math.PI / 2); const q = pg2.attributes.position; for (let i = 0; i < q.count; i++) { const x = q.getX(i) + (a + c) / 2, y = q.getZ(i) + (b + e) / 2; q.setXYZ(i, X(x), this._ground(x, y) + (d.up || 0.12), Z(y)); } { const u = pg2.attributes.uv, ft = d.m === "mulch" ? 6 : d.m === "flag" ? 9 : 12; for (let i = 0; i < q.count; i++) u.setXY(i, q.getX(i) / ft, q.getZ(i) / ft); } pg2.computeVertexNormals(); G.add(new THREE.Mesh(pg2, d.m === "drive" ? slab : d.m === "mulch" ? bed : d.m === "flag" ? (flag ||= flagstone()) : M[d.m])); }
     G.traverse((o) => { if (o.isMesh) { if (!o.userData.keep) o.castShadow = o.geometry.type !== "PlaneGeometry"; o.receiveShadow = !o.userData.flat; } });
+    bake(G);
     this._yardLights(E.yard_lights || [], G);
     this._skyBuild(G); this._lighting(E.lighting, G);
   }
@@ -656,7 +655,9 @@ class Home3DView extends HTMLElement {
   /* ---------- the car ---------- */
   _car() {
     const c = this._house.car; if (!c) return; const root = this._cars = new THREE.Group(), gy = (x, y) => this._ground(x, y) + 0.12; this._scene.add(root);
-    const place = (o) => { const q = buildCar(o, this._glow); q.g.position.set(this.X(o.at[0]), gy(...o.at), this.Z(o.at[1])); q.g.rotation.y = o.turn || 0; q.g.traverse((m) => { if (m.isMesh && !m.userData.soft) m.castShadow = m.receiveShadow = true; }); (this._glass ||= []).push(...q.shiny); root.add(q.g); return q; };
+    const place = (o) => { const q = buildCar(o, this._glow); q.g.position.set(this.X(o.at[0]), gy(...o.at), this.Z(o.at[1])); q.g.rotation.y = o.turn || 0; q.g.traverse((m) => { if (m.isMesh && !m.userData.soft) m.castShadow = m.receiveShadow = true; }); (this._glass ||= []).push(...q.shiny);
+      if (this._dark) q.g.add(underCar(q.m.L, q.m.W, this._dark));
+      root.add(q.g); return q; };
     const ev = this._ev = place({ model: "ev9", ...c }), L = ev.m.L, W = ev.m.W, g = this._carG = ev.g; this._gy = gy(...c.at);
     this._others = (this._house.cars || []).map((o) => ({ ...place(o), entity: o.entity }));
     const hit = new THREE.Mesh(new THREE.BoxGeometry(L, 6, W), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 3; hit.userData = { car: 1 }; g.add(hit); this._pick.push(hit);
@@ -744,15 +745,15 @@ class Home3DView extends HTMLElement {
     // The front of the house faces +z. "facing" is the compass direction of the front.
     const face = ((this._house.facing ?? 180) * Math.PI) / 180, a = az - face;
     this._sun.position.set(-Math.sin(a) * 90, Math.max(14, Math.sin((el * Math.PI) / 180) * 110), Math.cos(a) * 90 + 20);
-    this._sun.color.set("#8fa8d8").lerp(new THREE.Color("#fff4e2"), day).lerp(new THREE.Color("#ff9a55"), gold); this._sun.intensity = inside ? 0.7 + 0.55 * day : 0.42 + 2.4 * day;
+    this._sun.color.set("#8fa8d8").lerp(new THREE.Color("#fff4e2"), day).lerp(new THREE.Color("#ff9a55"), gold); this._sun.intensity = inside ? 0.7 + 0.55 * day : 0.42 + 3.1 * day;
     // Rain clouds take the edge off the sun: softer light, fainter shadows, a grayer sky and a little haze.
     const sky = Object.values(this._hass?.states || {}).find((q) => q.entity_id.startsWith("weather."))?.state, gray = inside ? 0 : { rainy: 0.8, pouring: 1, "lightning-rainy": 1, lightning: 0.9, hail: 0.9, snowy: 0.75, "snowy-rainy": 0.85, fog: 0.8, cloudy: 0.55 }[sky] || 0; this._sun.intensity *= 1 - 0.62 * gray * day;
     if (inside) { this._sun.position.set(-46, 88, 40); this._sun.color.set("#dbe4f5").lerp(new THREE.Color("#fff3e0"), day); this._sun.intensity = 0.8 + 0.5 * day; }
     const cam = this._sun.shadow.camera, R = inside ? 46 : 78; if (cam.right !== R) { cam.left = cam.bottom = -R; cam.right = cam.top = R; cam.near = 1; cam.far = 260; cam.updateProjectionMatrix(); }
     this._sun.castShadow = this._view !== "all"; this._sun.shadow.intensity = inside ? 0.75 : (0.35 + 0.6 * day) * (1 - 0.6 * gray * day);
     for (const r of Object.values(this._rooms)) if (r.lamp) r.lamp.castShadow = this._lv.lamp > 0 && this._view === r.fid;
-    this._scene.environmentIntensity = inside ? 0.3 + 0.08 * day : 0.05 + 0.36 * day;
-    this._hemi.intensity = inside ? 0.45 + 0.1 * day : 0.34 + (0.5 + 0.45 * gray) * day; this._hemi.color.set(inside ? "#a9b6cc" : "#6f86ad").lerp(new THREE.Color("#eaf3ff"), day);
+    this._scene.environmentIntensity = inside ? 0.3 + 0.08 * day : 0.05 + 0.29 * day;
+    this._hemi.intensity = inside ? 0.45 + 0.1 * day : 0.34 + (0.2 + 0.75 * gray) * day; this._hemi.color.set(inside ? "#a9b6cc" : "#6f86ad").lerp(new THREE.Color("#eaf3ff"), day);
     const low = new THREE.Color("#1d2f5c").lerp(new THREE.Color("#c4dcef"), day).lerp(new THREE.Color("#f3a56c"), gold * 0.7), top = new THREE.Color("#050b1f").lerp(new THREE.Color("#5d9bd8"), day).lerp(new THREE.Color("#46608f"), gold * 0.5); low.lerp(new THREE.Color("#a9b4bd"), 0.75 * gray * day); top.lerp(new THREE.Color("#7c8a98"), 0.8 * gray * day);
     const k = this._fk || 1; this._scene.background = inside ? new THREE.Color("#14171c") : low; this._scene.fog = inside ? null : new THREE.Fog(low.clone().multiplyScalar(lerp(0.3, 1, day)), 150 * k * (this._mist = 1 - 0.25 * gray), 390 * k * this._mist);
     if (this._sky) { this._sky.u.top.value.copy(top); this._sky.u.low.value.copy(low); const n = smooth((-el - 3) / 9); this._sky.stars.material.opacity = 0.9 * n; this._sky.moon.material.opacity = smooth((4 - el) / 8); this._sky.glow.material.opacity = 0.5 * n * this._sky.full;

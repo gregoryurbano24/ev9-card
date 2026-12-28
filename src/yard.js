@@ -56,8 +56,9 @@ vec3 yard(vec3 p,vec3 n){vec3 s=vec3(0.);if(yOn<.004)return s;for(int i=0;i<${U.
 ${ground ? "float c=.42*exp(-r*r*.012)+.5*smoothstep(-.1,.8,dot(normalize(vec3(d.x,0.,d.z)),vec3(0,0,-1)))*exp(-r*.05);s+=yC[i]*c;" : `float c=smoothstep(.3,.95,dot(d,yD));s+=yC[i]*c*(1./(1.+r*r*.0022))*(${wrap.toFixed(2)}+${(1 - wrap).toFixed(2)}*max(dot(n,-d),0.));`}}return s*yOn;}`)
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*yard(vYp,inverseTransformDirection(normal,viewMatrix));");
     if (ground) f = f.replace("#include <map_fragment>", `#include <map_fragment>
-float yM=smoothstep(yE+5.,yE-7.,vYp.z+(yN(vYp.xz*.09)-.5)*16.);diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(yL,vYp.xz/11.).rgb,yM);
-diffuseColor.rgb*=.74+.34*yN(vYp.xz*.045)+.2*yN(vYp.xz*.21);`);
+float yQ=yN(vYp.xz*.09),yM=smoothstep(yE+5.,yE-7.,vYp.z+(yQ-.5)*16.);diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(yL,vYp.xz/11.).rgb,yM);
+float yB=yN(vYp.xz*.21);diffuseColor.rgb*=.72+.3*yQ+.22*yB;
+diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*mix(vec3(1.16,1.02,.78),vec3(.84,1.,.8),yB),(1.-yM)*smoothstep(.25,.8,yQ));`);
     if (both) f = f.replace("#include <alphamap_fragment>", "diffuseColor.a*=texture2D(alphaMap,vAlphaMapUv,-1.5).g;");
     if (both) f = f.replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("gl_FrontFacing ? 1.0 : - 1.0", "1.0"));
     if (far) f = f.replace("#include <lights_fragment_begin>", THREE.ShaderChunk.lights_fragment_begin.replace("( NUM_POINT_LIGHTS > 0 )", "( 0 > 1 )").replace("( NUM_SPOT_LIGHTS > 0 )", "( 0 > 1 )"));
@@ -130,6 +131,8 @@ function shrub(seed) {
 }
 
 /* ---------- putting it all in place ---------- */
+// Leaf shadows are soft and dappled anyway, so only part of the leaves are drawn into the shadow picture.
+function thinShadow(im, share) { const g = im.geometry, all = (g.index || g.attributes.position).count, step = g.index ? 3 : 6; let was; im.onBeforeShadow = () => { was = g.drawRange.count; g.setDrawRange(0, Math.floor((Math.min(all, was) * share) / step) * step); }; im.onAfterShadow = () => g.setDrawRange(0, was); }
 export function plant(G, E, { X, Z, ground, month, U, share = 1 }) {
   const S = season(month), r = rng(77), dark = {}, out = { S };
   const L = foliage("leaf", 3), N = foliage("pine", 5), T = foliage("twig", 9), B = foliage("small", 12);
@@ -146,14 +149,14 @@ export function plant(G, E, { X, Z, ground, month, U, share = 1 }) {
     parts.forEach(([geo, mat], k) => {
       const im = new THREE.InstancedMesh(geo, mat, list.length), leafy = k === parts.length - 1;
       list.forEach(([x, y, H], i) => { const [a, w, c1, c2] = seeds[i]; m4.compose(V(X(x), ground(x, y), Z(y)), q.setFromAxisAngle(UP, a), V(H * w, H, H * w)); im.setMatrixAt(i, m4); if (leafy) im.setColorAt(i, evergreen ? col.set("#83a35c").lerp(new THREE.Color("#6a8f4e"), c1).multiplyScalar(0.9 + c2 * 0.25) : col.set(S.tones[Math.floor(c1 * S.tones.length)]).multiplyScalar(0.9 + c2 * 0.3)); });
-      im.castShadow = true; im.userData.flat = leafy || geo === g.twig; im.frustumCulled = false; im.userData.keep = 1; G.add(im);
+      im.castShadow = true; if (leafy || geo === g.twig) thinShadow(im, leafy ? 0.62 : 0.5); im.userData.flat = leafy || geo === g.twig; im.frustumCulled = false; im.userData.keep = 1; G.add(im);
     });
   }
   const bushes = E.shrubs || [];
   if (bushes.length) {
     const a = new THREE.InstancedMesh(shrub(8), M.shrub, bushes.length), b = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.86, 2), M.core, bushes.length);
     bushes.forEach(([x, y, R, c], i) => { const flower = c && !/^#[0-9a-f]{6}!$/i.test(c); m4.compose(V(X(x), ground(x, y) + R * 0.55, Z(y)), q.setFromAxisAngle(UP, r() * 6.283), V(R * (0.98 + r() * 0.1), R * 0.88, R * (0.98 + r() * 0.1))); a.setMatrixAt(i, m4); b.setMatrixAt(i, m4); a.setColorAt(i, col.set(c ? (flower ? (S.bloom ? c : "#5b7a3c") : c.slice(0, 7))   : "#648d47").multiplyScalar(0.92 + r() * 0.2)); });
-    for (const m of [a, b]) { m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.keep = 1; G.add(m); }
+    thinShadow(a, 0.4); for (const m of [a, b]) { m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.keep = 1; G.add(m); }
   }
   if (E.fence) {
     const wood = inYard(new THREE.MeshLambertMaterial({ map: tex(256, 128, (g, w, h) => { const z = rng(31); for (let i = 0; i < 16; i++) { g.fillStyle = `hsl(28,${16 + z() * 10}%,${26 + z() * 10}%)`; g.fillRect(i * 16, 0, 16, h); g.fillStyle = "#0009"; g.fillRect(i * 16, 0, 1.6, h); } }) }), U), P = [];
@@ -164,7 +167,7 @@ export function plant(G, E, { X, Z, ground, month, U, share = 1 }) {
 }
 export function groundMaterial(S, U, edge) {
   const c = new THREE.Color(S.turf), turf = tex(1024, 1024, (g, w, h) => { const r = rng(2), t = new THREE.Color(); g.fillStyle = S.turf; g.fillRect(0, 0, w, h); g.lineCap = "round"; for (let i = 0; i < 26000; i++) { t.copy(c).offsetHSL((r() - 0.5) * 0.035, (r() - 0.5) * 0.12, (r() - 0.5) * 0.17); g.strokeStyle = "#" + t.getHexString(); g.lineWidth = 1 + r() * 1.6; const x = r() * w, y = r() * h; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 9, y - 5 - r() * 12); g.stroke(); } });
-  const litter = tex(512, 512, (g, w, h) => { const r = rng(4), tones = ["#6d5138", "#7e5f3f", "#5b4430", "#8d6a43", "#4c3a2a", "#94754e", "#655a35"]; g.fillStyle = "#54402d"; g.fillRect(0, 0, w, h); for (let i = 0; i < 5200; i++) { g.save(); g.translate(r() * w, r() * h); g.rotate(r() * 6.28); g.fillStyle = tones[Math.floor(r() * tones.length)]; g.globalAlpha = 0.85; g.beginPath(); g.ellipse(0, 0, 3 + r() * 6, 1.6 + r() * 2.8, 0, 0, 7); g.fill(); g.restore(); } });
+  const litter = tex(512, 512, (g, w, h) => { const r = rng(4), tones = ["#7c5236", "#8d5f3c", "#66442f", "#9a6a43", "#553a29", "#a2764c", "#6b5a37"]; g.fillStyle = "#5e412c"; g.fillRect(0, 0, w, h); for (let i = 0; i < 5200; i++) { g.save(); g.translate(r() * w, r() * h); g.rotate(r() * 6.28); g.fillStyle = tones[Math.floor(r() * tones.length)]; g.globalAlpha = 0.85; g.beginPath(); g.ellipse(0, 0, 3 + r() * 6, 1.6 + r() * 2.8, 0, 0, 7); g.fill(); g.restore(); } });
   return inYard(new THREE.MeshLambertMaterial({ map: turf }), U, { ground: true, extra: { yL: { value: litter }, yE: { value: edge } } });
 }
 export function concrete() { return new THREE.MeshStandardMaterial({ roughness: 0.92, map: tex(512, 512, (g, w, h) => { const r = rng(6); g.fillStyle = "#b8b3a8"; g.fillRect(0, 0, w, h); for (let i = 0; i < 9000; i++) { const v = 150 + r() * 70; g.fillStyle = `rgba(${v},${v - 4},${v - 12},.35)`; g.fillRect(r() * w, r() * h, 1 + r() * 2, 1 + r() * 2); } for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(90,86,78,${0.03 + r() * 0.05})`; g.beginPath(); g.ellipse(r() * w, r() * h, 20 + r() * 70, 14 + r() * 50, r() * 3, 0, 7); g.fill(); } g.fillStyle = "#807b72"; g.fillRect(0, 0, w, 3); g.fillRect(0, 0, 3, h); }) }); }
@@ -173,8 +176,8 @@ export function mulch(U) { return inYard(new THREE.MeshLambertMaterial({ map: te
 /* ---------- the far treeline, so the yard doesn't end in empty hills ---------- */
 export function horizon(S, radius) {
   const t = tex(2048, 256, (g, w, h) => { const r = rng(40); g.clearRect(0, 0, w, h); const paint = (n, lo, hi, cols, a) => { for (let i = 0; i < n; i++) { const x = r() * w, H = h * (lo + r() * (hi - lo)), pineish = r() < 0.4, W = H * (pineish ? 0.16 : 0.26); g.globalAlpha = a; g.fillStyle = cols[Math.floor(r() * cols.length)]; for (let q = 0; q < 46; q++) { const v = r(), yy = h - H + v * H * (pineish ? 0.55 : 0.75), k = pineish ? 0.25 + v : Math.sin(0.35 + v * 2.5); for (const o of [-w, 0, w]) { g.beginPath(); g.ellipse(x + o + (r() - 0.5) * 2 * W * k, yy, 3 + r() * 9, 2 + r() * 6, r() * 3, 0, 7); g.fill(); } } g.fillRect(x - 1, h - H * 0.7, 2.5, H * 0.7); } };
-    const bare = S.leaf < 0.6, cols = bare ? ["#8d8274", "#7b6f62", "#9a8a76", "#66804e", "#587446"] : [...S.tones, "#5c7f45"]; g.fillStyle = bare ? "#857a68" : "#4f6b3a"; g.fillRect(0, h * 0.72, w, h * 0.28); paint(210, 0.5, 0.95, cols, 0.55); paint(200, 0.35, 0.7, cols, 0.8); g.globalAlpha = 1; });
+    const bare = S.leaf < 0.6, cols = bare ? ["#a3a19c", "#989793", "#aca79d", "#8c998c", "#82918a"] : [...S.tones, "#5c7f45"]; g.fillStyle = bare ? "#9b9a94" : "#4f6b3a"; g.fillRect(0, h * 0.72, w, h * 0.28); paint(210, 0.5, 0.95, cols, 0.55); paint(200, 0.35, 0.7, cols, 0.8); g.globalAlpha = 1; });
   t.repeat.set(3, 1); t.wrapT = THREE.ClampToEdgeWrapping;
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 58, 72, 1, true), new THREE.MeshLambertMaterial({ map: t, transparent: true, alphaTest: 0.25, side: THREE.BackSide, depthWrite: false })); m.position.y = 20; m.userData.keep = 1; m.renderOrder = -5;
-  const n = m.geometry.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0); return m;
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 58, 72, 1, true), new THREE.MeshLambertMaterial({ map: t, transparent: true, alphaTest: 0.25, side: THREE.BackSide, depthWrite: false, fog: false })); m.position.y = 20; m.userData.keep = 1; m.renderOrder = -5;
+  const n = m.geometry.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, -1, 0); return m; // seen from the inside, so this points up
 }
