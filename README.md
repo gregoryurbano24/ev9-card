@@ -2,6 +2,8 @@
 
 One Home Assistant card for a Kia EV: range, battery, charging, climate, locks and open doors. It needs no other card plugins.
 
+**Version 0.16** makes the outside of the house far more lifelike, and draws it faster than before. New in the `exterior` part of the layout: `fences` (rail fence and picket gate), `shed`, `edging` (stone borders), `spouts`, `chairs`, `pots`, and `mulch` and `flag` paths. Every house also gets better brick and siding, paneled shutters and doors, blinds that glow when a room is lit, gutters, metal roof seams, window sills, soft shade under eaves and cars, and stronger sunlight.
+
 **Version 0.15.1** works out day, dusk and night from your own device's clock, so the house is right even if the server's clock is not. A saved picture from another time of day is no longer shown.
 
 **Version 0.15** moves the weather to the house: rain, snow and lightning fall over the home page and the outside 3D views while it is really happening, with wet concrete and a gray sky. The retro dash look now belongs to the EV9 page only, and the home page has a calmer look of its own.
