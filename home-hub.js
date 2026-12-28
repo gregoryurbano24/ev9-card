@@ -108,7 +108,7 @@ class HomeHubCard extends HTMLElement {
   }
   getCardSize() { return 16; }
   getGridOptions() { return { columns: "full", rows: "auto" }; }
-  connectedCallback() { document.addEventListener("visibilitychange", this._vis); this._t = setInterval(() => this._time(), 5000); if (this._hass) { this._draw(); this._forecast(); } }
+  connectedCallback() { document.addEventListener("visibilitychange", this._vis); this._t = setInterval(() => { this._time(); this._look(); }, 5000); if (this._hass) { this._draw(); this._forecast(); } }
   disconnectedCallback() { document.removeEventListener("visibilitychange", this._vis); this._ro?.disconnect(); this._ro = null; clearTimeout(this._later); clearTimeout(this._turn); this._falls?.stop(); this._falls = null; this._put(); this._built = false; this._p = {}; clearInterval(this._t); clearTimeout(this._st); this._sure = false; this._fc?.then((u) => u && u()).catch(() => {}); this._fc = null; }
 
   _q(s) { return this.shadowRoot.querySelector(s); }
@@ -129,7 +129,7 @@ class HomeHubCard extends HTMLElement {
   }
   // Everything that would make the picture look different, rounded so that small drifts don't count.
   _sees() {
-    const h = this._hass, sun = h.states["sun.sun"], el = sun?.attributes.elevation ?? 30, e = LOOK().charge?.(h) || {}, car = this._carState(), hero = this._q(".hero"), r = (v, n) => Math.round(v / n);
+    const h = this._hass, el = LOOK().sun(h).el, e = LOOK().charge?.(h) || {}, car = this._carState(), hero = this._q(".hero"), r = (v, n) => Math.round(v / n);
     const lights = Object.values(h.states).filter((s) => s.entity_id.startsWith("light.") && !s.attributes.is_hue_group && s.state === "on").map((s) => s.entity_id + r(s.attributes.brightness ?? 255, 85) + (s.attributes.rgb_color || []).map((v) => r(v, 64)).join("")).sort().join();
     return [LOOK().version, this._planId, r(hero.clientWidth, 24), r(hero.clientHeight, 24), el < -12 ? "night" : r(el, Math.abs(el) < 12 ? 3 : 10), Object.values(h.states).find((s) => s.entity_id.startsWith("weather."))?.state, car?.loc, car?.lock === "unlocked", e.on, e.plug, r(e.pct ?? 0, 10), lights, new Date().getMonth()].join("|");
   }
@@ -173,7 +173,13 @@ class HomeHubCard extends HTMLElement {
   }
   _recall() {
     let d = null; try { d = JSON.parse(localStorage.getItem(this._slot())); } catch { /* none */ } if (!d?.src) return;
+    if (d.key?.split("|")[4] !== this._sees().split("|")[4]) return this._dusk(d);
     this._now = d; this._shown = d.key; const k = HomeHubCard.kept; this._set3 = k && k.key === d.key && k.w === this._slot() ? k.set : null; this._show(0, true); this._next(9000);
+  }
+  // Only a picture from another time of day is at hand: show it dimmed or brightened to suit until the right one is ready.
+  _dusk(d) {
+    const was = d.key?.split("|")[4], level = (v) => (v === "night" ? -5 : +v), now = this._sees().split("|")[4]; if (Math.sign(level(was)) !== Math.sign(level(now)) && Math.abs(level(was) - level(now)) > 1) return;
+    this._now = d; this._shown = null; this._set3 = null; this._show(0, true);
   }
   // Fades to one of the pictures. The home view stands still, the others drift slowly like a camera on a track.
   _show(n, still) {
@@ -239,11 +245,11 @@ class HomeHubCard extends HTMLElement {
   }
   _time() {
     if (!this._built || !this._hass) return;
-    const d = new Date(), hr = d.getHours(), who = (this._hass.user?.name || "").split(" ")[0]; this._q(".hero").classList.toggle("day", this._hass.states["sun.sun"]?.state === "above_horizon");
+    const d = new Date(), hr = d.getHours(), who = (this._hass.user?.name || "").split(" ")[0]; this._q(".hero").classList.toggle("day", !LOOK().sun(this._hass).down);
     const part = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).split(/\s/);
     this._set("h1", `Good ${hr < 5 ? "night" : hr < 12 ? "morning" : hr < 17 ? "afternoon" : hr < 21 ? "evening" : "night"}${who ? `, ${esc(who)}` : ""}`);
     this._set(".clock", `${esc(part[0])}${part[1] ? `<small>${esc(part[1])}</small>` : ""}`);
-    const sun = this._hass.states["sun.sun"], up = sun?.state === "above_horizon", next = sun?.attributes[up ? "next_setting" : "next_rising"];
+    const sun = LOOK().sun(this._hass), up = !sun.down, next = sun.next;
     this._set(".date", `${d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}${next ? `<br>${up ? "Sunset" : "Sunrise"} ${new Date(next).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}`);
   }
   _draw() {

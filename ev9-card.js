@@ -1,6 +1,6 @@
 /* EV9 Card for Home Assistant. No other plugins needed.
  * Reads the vehicle from the "Kia Uvo / Hyundai Bluelink" (kia_uvo) integration. */
-const VERSION = "0.15.0";
+const VERSION = "0.15.1";
 const PLATFORM = "kia_uvo";
 const CONFIRM_MS = 5000;        // unlock must be tapped twice within this time
 const LIMIT_SEND_DELAY = 1500;  // several taps on a limit become one command
@@ -308,6 +308,21 @@ const look = {
   },
   // The 3D engine is by far the largest file, so it is only fetched when a page really needs it.
   load3d: () => (look._3d ||= import(new URL(`./home-3d.js?v=${VERSION}`, import.meta.url)).catch((e) => { look._3d = null; throw e; })),
+  /* Where the sun is right now, worked out from this device's own clock and the home's location. The server's sun reading is only a
+   * fallback, because it stops while the server is asleep and can come back hours behind. */
+  sun(h) {
+    const lat = h?.config?.latitude, lon = h?.config?.longitude, min = Math.floor(Date.now() / 6e4);
+    if (typeof lat !== "number" || typeof lon !== "number") { const s = h?.states["sun.sun"], a = s?.attributes || {}, el = a.elevation ?? 30, down = s ? s.state === "below_horizon" || (s.state !== "above_horizon" && el < -0.83) : false; return { el, az: a.azimuth ?? 180, down, next: a[down ? "next_rising" : "next_setting"] ? new Date(a[down ? "next_rising" : "next_setting"]) : null }; }
+    const id = `${min}|${lat}|${lon}`; if (look._sun?.id === id) return look._sun;
+    const at = (t) => {
+      const R = Math.PI / 180, d = t / 864e5 + 2440587.5 - 2451545, g = (357.529 + 0.98560028 * d) * R, L = (280.459 + 0.98564736 * d + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * R, e = (23.439 - 3.6e-7 * d) * R;
+      const dec = Math.asin(Math.sin(e) * Math.sin(L)), H = (280.46061837 + 360.98564736629 * d + lon) * R - Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)), p = lat * R;
+      return { el: Math.asin(Math.sin(p) * Math.sin(dec) + Math.cos(p) * Math.cos(dec) * Math.cos(H)) / R, az: (Math.atan2(-Math.sin(H), Math.tan(dec) * Math.cos(p) - Math.sin(p) * Math.cos(H)) / R + 360) % 360 };
+    };
+    const t0 = min * 6e4, now = at(t0), down = now.el < -0.833; let next = look._sun?.next, was = look._sun;
+    if (!was || was.down !== down || was.lat !== lat || !next || next < t0 || next - t0 > 9e7) { next = null; for (let t = t0; t < t0 + 1728e5 && !next; t += 6e5) if (at(t + 6e5).el < -0.833 !== down) { let a = t, b = t + 6e5; while (b - a > 2e4) { const m = (a + b) / 2; if (at(m).el < -0.833 !== down) b = m; else a = m; } next = new Date(b); } }
+    return (look._sun = { id, lat, ...now, down, next });
+  },
   weather: (box) => new Weather(box),
   version: VERSION,
 };
@@ -681,8 +696,8 @@ class Ev9Card extends HTMLElement {
   _draw(force) {
     if (!this._hass || !this._config) return;
     const s = this._find();
-    const sunNow = this._hass.states["sun.sun"];
-    const sun = skyFor(sunNow?.attributes?.elevation, sunNow?.state === "below_horizon");
+    const sunNow = look.sun(this._hass);
+    const sun = skyFor(sunNow.el, sunNow.down);
     const sig = JSON.stringify([s, sun, this._leave, this._more, this._note, this._busy, this._draft, this._sure, this._error]);
     if (!force && sig === this._sig) return;
     this._sig = sig;
@@ -1116,7 +1131,7 @@ class Home3DCard extends HTMLElement {
   async _open() {
     if (this._view || this._busy) return; this._busy = true;
     const root = this.shadowRoot; let pic;
-    try { const p = JSON.parse(localStorage.getItem("home3d-pic")), up = this._hass?.states["sun.sun"]?.state === "above_horizon"; if (p && p.up === up && Math.abs(p.w - innerWidth) < 60) { pic = new Image(); pic.className = "pic"; pic.alt = ""; pic.src = p.src; this.style.minHeight = "60vh"; root.append(pic); } } catch { /* no picture yet */ }
+    try { const p = JSON.parse(localStorage.getItem("home3d-pic")), up = !look.sun(this._hass).down; if (p && p.up === up && Math.abs(p.w - innerWidth) < 60) { pic = new Image(); pic.className = "pic"; pic.alt = ""; pic.src = p.src; this.style.minHeight = "60vh"; root.append(pic); } } catch { /* no picture yet */ }
     root.querySelector(".note")?.remove();
     try {
       // Let the page and the picture appear before the heavy work starts.
