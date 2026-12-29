@@ -2,6 +2,8 @@
 
 One Home Assistant card for a Kia EV: range, battery, charging, climate, locks and open doors. It needs no other card plugins.
 
+**Version 0.17** brings the charging look to the car tile on the home page: a ring on the ground lit up to the battery level, light orbiting the car and running in through the cable, a moving battery bar, and live power and time left. It moves only while the car is charging and the tile is on screen.
+
 **Version 0.16** makes the outside of the house far more lifelike, and draws it faster than before. New in the `exterior` part of the layout: `fences` (rail fence and picket gate), `shed`, `edging` (stone borders), `spouts`, `chairs`, `pots`, and `mulch` and `flag` paths. Every house also gets better brick and siding, paneled shutters and doors, blinds that glow when a room is lit, gutters, metal roof seams, window sills, soft shade under eaves and cars, and stronger sunlight.
 
 **Version 0.15.1** works out day, dusk and night from your own device's clock, so the house is right even if the server's clock is not. A saved picture from another time of day is no longer shown.

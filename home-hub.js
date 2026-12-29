@@ -63,9 +63,36 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .car h2{margin:0;font-size:16px;font-weight:600}
 .car strong{display:block;font-size:58px;line-height:1.02;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .car p{margin:0;font-size:14px;color:#e4e6ee}
-.car img{-webkit-mask:linear-gradient(#000 88%,transparent 99%);mask:linear-gradient(#000 88%,transparent 99%);position:absolute;z-index:-1;right:calc(-7% - 26px);bottom:28px;width:calc(74% + 52px);padding:26px 26px 0;filter:drop-shadow(0 0 2px var(--n1)) drop-shadow(0 0 15px color-mix(in srgb,var(--n1) 60%,transparent))}
+.car img{-webkit-mask:linear-gradient(transparent 27.5px,#000 29px,#000 88%,transparent 99%);mask:linear-gradient(transparent 27.5px,#000 29px,#000 88%,transparent 99%);position:absolute;z-index:-1;right:calc(-7% - 26px);bottom:28px;width:calc(74% + 52px);padding:26px 26px 0;filter:drop-shadow(0 0 2px var(--n1)) drop-shadow(0 0 15px color-mix(in srgb,var(--n1) 60%,transparent))}
 .batt{position:absolute;left:22px;right:22px;bottom:18px;height:10px;border-radius:6px;background:#ffffff1f}
 .batt i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--n2),var(--n1));box-shadow:0 0 14px var(--n1)}
+/* Charging: the driveway's look on the car tile. Only transform and opacity move, so the phone's graphics chip does it without redrawing. */
+.car.chg{background:radial-gradient(75% 62% at 60% 82%,color-mix(in srgb,var(--n1) 34%,#0a0d12),#0a0c13 78%);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--n1) 70%,transparent),0 0 30px -8px var(--n1)}
+.car.chg::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 0 2px var(--n1),inset 0 0 34px -4px color-mix(in srgb,var(--n1) 75%,transparent);animation:cbreath 3s ease-in-out infinite}
+.rig{position:absolute;z-index:-1;right:36px;bottom:43px;width:min(66%,300px);aspect-ratio:1024/454}
+.ride{position:absolute;inset:0;filter:drop-shadow(0 0 1.5px var(--n1)) drop-shadow(0 0 9px color-mix(in srgb,var(--n1) 55%,transparent))}
+.car .ride img{position:absolute;z-index:auto;inset:0;width:100%;height:100%;padding:0;filter:none;-webkit-mask:linear-gradient(transparent 3%,#000 5%),linear-gradient(90deg,transparent,#000 4.5%);-webkit-mask-composite:source-in;mask:linear-gradient(transparent 3%,#000 5%),linear-gradient(90deg,transparent,#000 4.5%);mask-composite:intersect}
+.ride i{position:absolute;inset:0;mix-blend-mode:multiply;background:linear-gradient(transparent 60%,color-mix(in srgb,var(--n1) 75%,#000) 82%,color-mix(in srgb,var(--n1) 38%,#000));-webkit-mask:var(--img) 0 0/100% 100% no-repeat,linear-gradient(90deg,transparent,#000 4.5%);-webkit-mask-composite:source-in;mask:var(--img) 0 0/100% 100% no-repeat,linear-gradient(90deg,transparent,#000 4.5%);mask-composite:intersect}
+.ride.glow{filter:brightness(1.15) drop-shadow(0 0 2px var(--n2)) drop-shadow(0 0 12px var(--n1)) drop-shadow(0 0 24px var(--n1));animation:cbreath 3s ease-in-out infinite}
+.ring{position:absolute;left:-9%;right:-7%;top:72%;aspect-ratio:1;transform:translateY(-50%) scaleY(.27)}
+.ring i{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 90deg,var(--n1) var(--p),color-mix(in srgb,var(--n1) 22%,transparent) 0);-webkit-mask:radial-gradient(closest-side,transparent 94.5%,#000 95.5%,#000 98.5%,transparent);mask:radial-gradient(closest-side,transparent 94.5%,#000 95.5%,#000 98.5%,transparent)}
+.ring .haze{background:conic-gradient(from 90deg,transparent,color-mix(in srgb,var(--n1) 60%,transparent) 5%,color-mix(in srgb,var(--n1) 60%,transparent) calc(var(--p) - 4%),transparent var(--p));-webkit-mask:radial-gradient(closest-side,transparent 74%,#000 96%,transparent);mask:radial-gradient(closest-side,transparent 74%,#000 96%,transparent)}
+.ring .run{background:conic-gradient(from 0deg,transparent 62%,color-mix(in srgb,var(--n1) 60%,transparent) 84%,#fff 99%,transparent);-webkit-mask:radial-gradient(closest-side,transparent 91%,#000 95%,#000 98.5%,transparent);mask:radial-gradient(closest-side,transparent 91%,#000 95%,#000 98.5%,transparent);animation:corbit 4.5s linear infinite}
+.pool{position:absolute;left:-4%;right:-2%;top:62%;height:52%;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--n1) 80%,transparent),color-mix(in srgb,var(--n1) 26%,transparent) 55%,transparent);animation:cbreath 3s ease-in-out infinite}
+.cord{position:absolute;left:87%;top:calc(50% - 13px);width:56px;height:64px;overflow:visible;fill:none;stroke-linecap:round}
+.cord .w{stroke:color-mix(in srgb,var(--n1) 55%,#07130f);stroke-width:3.2;filter:drop-shadow(0 0 4px var(--n1))}.cord .c{stroke:var(--n2);stroke-width:1;opacity:.65}
+.cord rect{fill:#11181a;stroke:var(--n1);stroke-width:1.5;filter:drop-shadow(0 0 5px var(--n1))}.cord .led{fill:var(--n1);stroke:none}
+.bead{position:absolute;left:87%;top:calc(50% - 13px);width:7px;height:7px;margin:-3.5px;border-radius:50%;background:#fff;box-shadow:0 0 5px 1px var(--n2),0 0 12px 3px var(--n1);animation:cfeed 1.8s linear infinite both}
+.bead:nth-of-type(odd){animation-delay:-.9s}
+.live{position:absolute;right:14px;top:14px;padding:7px 12px 8px;border-radius:12px;text-align:right;font-size:13px;line-height:1.35;color:#e6eaf0;background:#0a0f14d9;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--n1) 80%,transparent),0 0 18px -4px var(--n1)}
+.live b{display:flex;align-items:center;justify-content:flex-end;gap:4px;font-size:15px;color:var(--n1)}.live ha-icon{--mdc-icon-size:18px;width:18px;height:18px;animation:cbreath 1.5s ease-in-out infinite}.live span{display:block}
+.chg .batt i{position:relative;overflow:hidden}.chg .batt i::after{content:"";position:absolute;inset:0;width:45%;background:linear-gradient(90deg,transparent,#fffd,transparent);animation:cshine 2.2s linear infinite}
+.chg .batt::after{content:"";position:absolute;left:var(--p);top:50%;width:26px;height:26px;margin:-13px;border-radius:50%;background:radial-gradient(closest-side,#fff,var(--n1) 30%,transparent);animation:cbreath 1.5s ease-in-out infinite}
+@keyframes cbreath{0%,100%{opacity:.22}50%{opacity:1}}
+@keyframes corbit{to{transform:rotate(-360deg)}}
+@keyframes cshine{from{transform:translateX(-100%)}to{transform:translateX(240%)}}
+@keyframes cfeed{0%{opacity:0;transform:translate(47px,18px)}12%{opacity:1;transform:translate(46px,29px)}25%{opacity:1;transform:translate(43px,41px)}37%{opacity:1;transform:translate(37px,50px)}50%{opacity:1;transform:translate(26px,50px)}62%{opacity:1;transform:translate(19px,42px)}75%{opacity:1;transform:translate(14px,31px)}88%{opacity:1;transform:translate(8px,19px)}100%{opacity:0;transform:translate(0px,13px)}}
+.rest .car *,.rest .car::after,.rest .car *::after{animation-play-state:paused!important}
 .side{display:grid;gap:12px;align-content:start}
 @container (min-width:621px) and (max-width:1320px){.days>div:nth-child(5){display:none}}
 .garage{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--n1) 45%,transparent)}.garage .open ha-icon{color:var(--n2);filter:drop-shadow(0 0 7px var(--n1))}
@@ -80,12 +107,12 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
  .days{display:none}.pills{left:16px;right:16px;bottom:12px}.pill{padding:0 14px;font-size:14px}
  .body{padding:14px 16px 32px;gap:22px}.rooms{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.err{margin:0 16px}.side{order:-1}
 }
-@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}.bead,.ring .run{display:none}}
 `;
 
 // Shared helpers come from the EV9 card. The car keeps its own look on its own page; this page has a calmer one.
 const LOOK = () => window.ev9Look || {};
-const MOOD = { calm: ["#5b9dff", "#a8ccff"], charging: ["#22d98b", "#8ff5c6"], low: ["#ff9a3d", "#ffc980"], alert: ["#ffb020", "#ffd98a"] };
+const MOOD = { calm: ["#5b9dff", "#a8ccff"], charging: ["#2cf5a0", "#b4ffe0"], low: ["#ff9a3d", "#ffc980"], alert: ["#ffb020", "#ffd98a"] };
 
 class HomeHubCard extends HTMLElement {
   static getStubConfig() { return {}; }
@@ -109,7 +136,7 @@ class HomeHubCard extends HTMLElement {
   getCardSize() { return 16; }
   getGridOptions() { return { columns: "full", rows: "auto" }; }
   connectedCallback() { document.addEventListener("visibilitychange", this._vis); this._t = setInterval(() => { this._time(); this._look(); }, 5000); if (this._hass) { this._draw(); this._forecast(); } }
-  disconnectedCallback() { document.removeEventListener("visibilitychange", this._vis); this._ro?.disconnect(); this._ro = null; clearTimeout(this._later); clearTimeout(this._turn); this._falls?.stop(); this._falls = null; this._put(); this._built = false; this._p = {}; clearInterval(this._t); clearTimeout(this._st); this._sure = false; this._fc?.then((u) => u && u()).catch(() => {}); this._fc = null; }
+  disconnectedCallback() { document.removeEventListener("visibilitychange", this._vis); this._ro?.disconnect(); this._ro = null; this._io?.disconnect(); this._io = null; clearTimeout(this._later); clearTimeout(this._turn); this._falls?.stop(); this._falls = null; this._put(); this._built = false; this._p = {}; clearInterval(this._t); clearTimeout(this._st); this._sure = false; this._fc?.then((u) => u && u()).catch(() => {}); this._fc = null; }
 
   _q(s) { return this.shadowRoot.querySelector(s); }
   _set(sel, html) { if (this._p[sel] === html) return; const f = this.shadowRoot.activeElement; const k = f?.dataset?.a && `[data-a="${f.dataset.a}"][data-v="${CSS_esc(f.dataset.v || "")}"]`; this._p[sel] = html; const el = this._q(sel); el.innerHTML = html; if (k && !this.shadowRoot.activeElement) el.querySelector(k)?.focus(); }
@@ -235,13 +262,14 @@ class HomeHubCard extends HTMLElement {
   _carState() {
     const h = this._hass, mine = Object.values(h.entities).filter((e) => e.platform === "kia_uvo"), get = (d, k) => { const e = mine.find((x) => x.translation_key === k && x.entity_id.startsWith(d + ".")); return e && h.states[e.entity_id]; };
     const b = get("sensor", "ev_battery_percentage"); if (!b) return null;
-    return { pct: ok(b) ? Math.round(+b.state) : null, range: get("sensor", "ev_driving_range"), chg: get("binary_sensor", "ev_battery_is_charging")?.state === "on", plug: get("binary_sensor", "ev_battery_is_plugged_in")?.state, lock: get("lock", "door_lock")?.state, loc: get("device_tracker", "location")?.state, area: h.devices?.[mine[0].device_id]?.area_id, name: h.devices?.[mine[0].device_id]?.name_by_user || "EV9", busy: !!LOOK().charge?.(h).climate };
+    return { pct: ok(b) ? Math.round(+b.state) : null, range: get("sensor", "ev_driving_range"), chg: LOOK().charge?.(h).on ?? get("binary_sensor", "ev_battery_is_charging")?.state === "on", plug: get("binary_sensor", "ev_battery_is_plugged_in")?.state, lock: get("lock", "door_lock")?.state, loc: get("device_tracker", "location")?.state, area: h.devices?.[mine[0].device_id]?.area_id, name: h.devices?.[mine[0].device_id]?.name_by_user || "EV9", busy: !!LOOK().charge?.(h).climate };
   }
 
   /* ---------- drawing ---------- */
   _build() {
     this.shadowRoot.innerHTML = `<style>${LOOK().css}${CSS}</style><ha-card><section class="hero"><div class="scene"></div><div class="mark"></div><div class="hi"><h1></h1><div class="clock"></div><div class="date"></div><div class="wx"></div></div><div class="days"></div><div class="pills"></div><button class="fly" data-a="fly" aria-label="Fly around the house" hidden><ha-icon icon="mdi:rotate-orbit"></ha-icon></button></section><div class="err" role="alert"></div><div class="body"><div class="floors" style="display:grid;gap:26px"></div><div class="side"></div></div></ha-card>`;
     this._built = true; this._put(); this._shown = this._want = undefined; this._set3 = null; this._at = 0; this._busy = this._again = false; this._house();
+    this._io?.disconnect(); this._io = new IntersectionObserver((x) => { const v = x[x.length - 1]; v.target.classList.toggle("rest", !v.isIntersecting); }); this._io.observe(this._q(".side")); // the charging lights rest while scrolled out of sight
   }
   _time() {
     if (!this._built || !this._hass) return;
@@ -280,13 +308,19 @@ class HomeHubCard extends HTMLElement {
     if (car) {
       const km = car.range?.attributes.unit_of_measurement === "km", where = car.chg ? "Charging" : car.busy ? "Climate on" : car.plug === "on" ? "Plugged in" : car.loc === "home" ? "At home" : car.loc === "not_home" ? "Out" : "";
       const [a, b] = MOOD[car.chg ? "charging" : car.pct !== null && car.pct <= 20 ? "low" : car.lock === "unlocked" ? "alert" : "calm"], miles = ok(car.range) ? Math.round(+car.range.state) : "–";
-      side.push(`<a class="car" style="--n1:${a};--n2:${b}" href="${esc(this._config.car_path || "#")}" data-a="go" data-v="${esc(this._config.car_path || "")}"><h2>${esc(car.name)}</h2><strong>${miles}</strong><p>${km ? "km" : "miles"} of range</p><p>${[car.pct === null ? "" : car.pct + "%", where].filter(Boolean).join(", ")}</p>${this._config.car_image ? `<img alt="" src="${esc(this._config.car_image)}">` : ""}<div class="batt"><i style="width:${car.pct ?? 0}%"></i></div></a>`);
+      const pic = this._config.car_image ? `<img alt="" src="${esc(this._config.car_image)}">` : "", glow = car.chg && this._plan?.charger?.color || a, pct = car.pct === null ? "" : car.pct + "%";
+      side.push(`<a class="car ${car.chg ? "chg" : ""}" style="--n1:${esc(glow)};--n2:${b};--p:${car.pct ?? 0}%" href="${esc(this._config.car_path || "#")}" data-a="go" data-v="${esc(this._config.car_path || "")}"><h2>${esc(car.name)}</h2><strong>${miles}</strong><p>${km ? "km" : "miles"} of range</p><p>${(car.chg ? [pct] : [pct, where]).filter(Boolean).join(", ")}</p>${car.chg ? this._charging(pic) : pic}<div class="batt"><i style="width:${car.pct ?? 0}%"></i></div></a>`);
     }
     const names = new Set();
     for (const r of all) for (const m of r.media) { if (names.size > 2 || names.has(r.area_id)) continue; names.add(r.area_id); const a = m.attributes; side.push(`<button class="row" data-a="more" data-v="${esc(m.entity_id)}"><ha-icon icon="mdi:${/tv/i.test(a.device_class || a.friendly_name) ? "television" : "speaker"}"></ha-icon><span><b>${esc(a.media_title || a.app_name || a.source || `${a.friendly_name || "Media"} is on`)}</b><small>${esc(r.name)}</small></span></button>`); }
     for (const s of Object.values(h.states)) if (s.entity_id.startsWith("todo.") && ok(s)) side.push(`<button class="row" data-a="go" data-v="/todo?entity_id=${esc(s.entity_id)}"><ha-icon icon="mdi:cart-outline"></ha-icon><span><b>${esc(s.attributes.friendly_name || "List")}</b><small>${+s.state ? `${s.state} item${+s.state > 1 ? "s" : ""}` : "Nothing on it"}</small></span></button>`);
     this._set(".side", side.join(""));
     this._set(".err", esc(this._err || ""));
+  }
+  // The car while it charges: a ring on the ground lit up to the battery level, light orbiting it, and power running in through the cable.
+  _charging(pic) {
+    const img = this._config.car_image, body = pic ? `<div class="ride">${pic}<i></i></div>` : "", e = LOOK().charge?.(this._hass) || {}, m = Math.round(e.left || 0), left = m > 0 ? `${m >= 60 ? `${Math.floor(m / 60)} hr ` : ""}${m % 60 ? `${m % 60} min ` : ""}left` : "";
+    return `<div class="live"><b><ha-icon icon="mdi:lightning-bolt"></ha-icon>Charging</b>${e.kw > 0.1 ? `<span>${e.kw.toFixed(1)} kW</span>` : ""}${left ? `<span>${left}</span>` : ""}</div><div class="rig" aria-hidden="true"${img ? ` style="--img:url(&quot;${esc(img)}&quot;)"` : ""}><div class="pool"></div><div class="ring"><i class="haze"></i><i></i><i class="run"></i></div><svg class="cord" viewBox="0 0 56 64"><rect x="42" y="1" width="10" height="18" rx="3"/><rect class="led" x="45.5" y="4" width="3" height="6" rx="1.5"/><path class="w" d="M47 18C47 50 31 60 21 45S11 15 0 13"/><path class="c" d="M47 18C47 50 31 60 21 45S11 15 0 13"/></svg><b class="bead"></b><b class="bead"></b>${body}${body.replace('"ride"', '"ride glow"')}</div>`;
   }
   _mix(on) {
     if (!on.length) return "#3a3d4c"; const t = [0, 0, 0]; let k = 0;
